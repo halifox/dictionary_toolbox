@@ -1,6 +1,7 @@
-import 'package:flutter/foundation.dart';
-import '../../models/ime_format.dart';
+import 'dart:convert';
+
 import '../../generated/dictionary_api.g.dart';
+import '../../models/ime_format.dart';
 import '../../models/table_entry.dart';
 import '../base/text_parser.dart';
 
@@ -10,24 +11,30 @@ class PyimTableParser extends TextParser {
   @override
   Future<List<TableEntryData>> parseText(String content) async {
     final entries = <TableEntryData>[];
-    final lines = content.split('\n');
-
-    for (int i = 0; i < lines.length; i++) {
-      final line = lines[i].trim();
-      if (line.isEmpty) continue;
-
-      try {
-        final entry = parseLine(line);
-        if (entry != null) {
-          entries.add(entry);
-        }
-      } catch (e) {
-        if (kDebugMode) {
-          print('Error parsing line ${i + 1}: $e');
-        }
+    for (final raw in const LineSplitter().convert(content)) {
+      final line = raw.trim();
+      if (line.isEmpty || line.startsWith(';') || line.startsWith('#')) {
+        continue;
       }
+      if (line.contains('\t')) {
+        final entry = parseLine(line);
+        if (entry != null) entries.add(entry);
+        continue;
+      }
+      final fields = line.split(RegExp(r' +'));
+      if (fields.length < 2 || !RegExp(r'^[a-z/-]+$').hasMatch(fields.first)) {
+        continue;
+      }
+      final code = fields.first.replaceAll('-', "'");
+      entries.addAll(
+        fields
+            .skip(1)
+            .map(
+              (word) =>
+                  TableEntryData(word: word, shortcut: code, locale: 'zh_CN'),
+            ),
+      );
     }
-
     return entries;
   }
 
@@ -35,13 +42,12 @@ class PyimTableParser extends TextParser {
   TableEntryData? parseLine(String line) {
     try {
       return TableEntryDataExt.fromLine(line);
-    } catch (e) {
+    } on FormatException {
       return null;
     }
   }
 
   @override
-  Future<bool> canParse(String filePath) async {
-    return filePath.toLowerCase().endsWith('.table');
-  }
+  Future<bool> canParse(String filePath) async =>
+      filePath.endsWith('.table') || filePath.endsWith('.pyim');
 }

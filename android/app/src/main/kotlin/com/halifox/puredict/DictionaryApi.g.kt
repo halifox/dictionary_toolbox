@@ -278,6 +278,7 @@ interface DictionaryApi {
   fun findWords(ids: List<Long>): List<TableEntryData>
   fun addWord(word: TableEntryData): Long
   fun modifyWord(id: Long, word: TableEntryData): Long
+  fun changeWordIfUnchanged(previous: TableEntryData, replacement: TableEntryData?): Long
 
   companion object {
     /** The codec used by DictionaryApi. */
@@ -428,6 +429,24 @@ interface DictionaryApi {
             val wordArg = args[1] as TableEntryData
             val wrapped: List<Any?> = try {
               listOf(api.modifyWord(idArg, wordArg))
+            } catch (exception: Throwable) {
+              DictionaryApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.puredict.DictionaryApi.changeWordIfUnchanged$separatedMessageChannelSuffix", codec, taskQueue)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val previousArg = args[0] as TableEntryData
+            val replacementArg = args[1] as TableEntryData?
+            val wrapped: List<Any?> = try {
+              listOf(api.changeWordIfUnchanged(previousArg, replacementArg))
             } catch (exception: Throwable) {
               DictionaryApiPigeonUtils.wrapError(exception)
             }

@@ -48,11 +48,9 @@ class LingoesLd2Parser extends BinaryParser {
     final limit = reader.readInt32() + offsetWithIndex + 8;
     final offsetIndex = offsetWithIndex + 0x1C;
     final offsetCompressedDataHeader = reader.readInt32() + offsetIndex;
-    final inflatedWordsIndexLength = reader.readInt32();
-    final inflatedWordsLength = reader.readInt32();
-    final inflatedXmlLength = reader.readInt32();
-
-    final definitions = (offsetCompressedDataHeader - offsetIndex) ~/ 4;
+    reader.readInt32();
+    reader.readInt32();
+    reader.readInt32();
 
     // 读取压缩流偏移
     final deflateStreams = <int>[];
@@ -62,8 +60,6 @@ class LingoesLd2Parser extends BinaryParser {
       if (offset + reader.position >= limit) break;
       deflateStreams.add(offset);
     }
-
-    final offsetCompressedData = reader.position;
 
     // TODO: 实现解压缩功能
     // 灵格斯格式使用 DEFLATE 压缩，需要实现解压缩

@@ -1,3 +1,5 @@
+import 'dart:developer' as developer;
+
 import 'dart:typed_data';
 
 import '../../models/ime_format.dart';
@@ -8,15 +10,66 @@ import '../base/binary_parser.dart';
 
 class BaiduBdictParser extends BinaryParser {
   static const List<String> shengmu = [
-    'c', 'd', 'b', 'f', 'g', 'h', 'ch', 'j', 'k', 'l', 'm', 'n',
-    '', 'p', 'q', 'r', 's', 't', 'sh', 'zh', 'w', 'x', 'y', 'z'
+    'c',
+    'd',
+    'b',
+    'f',
+    'g',
+    'h',
+    'ch',
+    'j',
+    'k',
+    'l',
+    'm',
+    'n',
+    '',
+    'p',
+    'q',
+    'r',
+    's',
+    't',
+    'sh',
+    'zh',
+    'w',
+    'x',
+    'y',
+    'z',
   ];
 
   static const List<String> yunmu = [
-    'uang', 'iang', 'iong', 'ang', 'eng', 'ian', 'iao', 'ing',
-    'ong', 'uai', 'uan', 'ai', 'an', 'ao', 'ei', 'en', 'er',
-    'ua', 'ie', 'in', 'iu', 'ou', 'ia', 'ue', 'ui', 'un', 'uo',
-    'a', 'e', 'i', 'o', 'u', 'v'
+    'uang',
+    'iang',
+    'iong',
+    'ang',
+    'eng',
+    'ian',
+    'iao',
+    'ing',
+    'ong',
+    'uai',
+    'uan',
+    'ai',
+    'an',
+    'ao',
+    'ei',
+    'en',
+    'er',
+    'ua',
+    'ie',
+    'in',
+    'iu',
+    'ou',
+    'ia',
+    'ue',
+    'ui',
+    'un',
+    'uo',
+    'a',
+    'e',
+    'i',
+    'o',
+    'u',
+    'v',
   ];
 
   BaiduBdictParser() : super(ImeFormat.baiduBdict);
@@ -26,21 +79,32 @@ class BaiduBdictParser extends BinaryParser {
     final reader = BinaryReader(bytes);
     final entries = <TableEntryData>[];
 
+    const wordsStart = 0x350;
+    if (bytes.length < wordsStart + 4) {
+      throw const FormatException('百度 BDICT 文件头不完整。');
+    }
     reader.position = 0x60;
-    final endPosition = reader.readInt32();
+    final declaredEnd = reader.readInt32();
+    final hasBaiduHeader = String.fromCharCodes(bytes.take(8)) == 'biptbdsw';
+    if (declaredEnd < wordsStart && !hasBaiduHeader) {
+      throw const FormatException('无法定位百度 BDICT 词条区。');
+    }
+    // Some upstream packages leave this field unset and end with a zero record.
+    final endPosition = declaredEnd >= wordsStart
+        ? declaredEnd.clamp(wordsStart, bytes.length)
+        : bytes.length;
+    reader.position = wordsStart;
 
-    reader.position = 0x350;
-
-    while (reader.position < endPosition && reader.position < bytes.length - 20) {
+    while (reader.position + 4 <= endPosition) {
       try {
         final entry = _parseWord(reader);
-        if (entry != null) {
+        if (entry != null && reader.position <= endPosition) {
           entries.add(entry);
         } else {
           break;
         }
       } catch (e) {
-        print('百度BDICT解析词条失败: $e');
+        developer.log('百度BDICT解析词条失败: $e');
         break;
       }
     }
@@ -51,7 +115,9 @@ class BaiduBdictParser extends BinaryParser {
   TableEntryData? _parseWord(BinaryReader reader) {
     final length = reader.readInt32();
 
-    if (length == 0 || length > 1000 || reader.position + length * 4 > reader.length) {
+    if (length == 0 ||
+        length > 1000 ||
+        reader.position + length * 4 > reader.length) {
       return null;
     }
 

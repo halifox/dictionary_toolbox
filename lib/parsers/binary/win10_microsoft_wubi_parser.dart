@@ -55,7 +55,7 @@ class Win10MicrosoftWubiParser extends BinaryParser {
   }
 
   TableEntryData? _readOnePhrase(BinaryReader reader, int nextStartPosition) {
-    final magic = reader.readInt32();
+    reader.readInt32();
     final hanziOffset = reader.readInt16();
     final rank = reader.readByte();
     reader.readByte(); // unknown

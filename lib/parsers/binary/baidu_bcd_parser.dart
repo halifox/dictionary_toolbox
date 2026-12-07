@@ -1,3 +1,5 @@
+import 'dart:developer' as developer;
+
 import 'dart:typed_data';
 
 import '../../models/ime_format.dart';
@@ -10,14 +12,66 @@ class BaiduBcdParser extends BinaryParser {
   BaiduBcdParser() : super(ImeFormat.baiduBcd);
 
   static const List<String> shengmu = [
-    'c', 'd', 'b', 'f', 'g', 'h', 'ch', 'j', 'k', 'l', 'm', 'n',
-    '', 'p', 'q', 'r', 's', 't', 'sh', 'zh', 'w', 'x', 'y', 'z'
+    'c',
+    'd',
+    'b',
+    'f',
+    'g',
+    'h',
+    'ch',
+    'j',
+    'k',
+    'l',
+    'm',
+    'n',
+    '',
+    'p',
+    'q',
+    'r',
+    's',
+    't',
+    'sh',
+    'zh',
+    'w',
+    'x',
+    'y',
+    'z',
   ];
 
   static const List<String> yunmu = [
-    'uang', 'iang', 'iong', 'ang', 'eng', 'ian', 'iao', 'ing', 'ong', 'uai', 'uan',
-    'ai', 'an', 'ao', 'ei', 'en', 'er', 'ua', 'ie', 'in', 'iu', 'ou', 'ia',
-    'ue', 'ui', 'un', 'uo', 'a', 'e', 'i', 'o', 'u', 'v'
+    'uang',
+    'iang',
+    'iong',
+    'ang',
+    'eng',
+    'ian',
+    'iao',
+    'ing',
+    'ong',
+    'uai',
+    'uan',
+    'ai',
+    'an',
+    'ao',
+    'ei',
+    'en',
+    'er',
+    'ua',
+    'ie',
+    'in',
+    'iu',
+    'ou',
+    'ia',
+    'ue',
+    'ui',
+    'un',
+    'uo',
+    'a',
+    'e',
+    'i',
+    'o',
+    'u',
+    'v',
   ];
 
   @override
@@ -34,7 +88,7 @@ class BaiduBcdParser extends BinaryParser {
           entries.add(entry);
         }
       } catch (e) {
-        print('百度BCD解析词条失败: $e');
+        developer.log('百度BCD解析词条失败: $e');
         break;
       }
     }

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 enum ImeFormat {
   // 二进制格式
@@ -49,6 +49,8 @@ enum ImeFormat {
   xiaoxiao,
   emoji,
   selfDefining,
+  wordFrequency,
+  exchange,
   unknown,
 }
 
@@ -71,8 +73,8 @@ class ImeFormatInfo {
     // PC端输入法
     ImeFormatInfo(
       format: ImeFormat.sougouText,
-      displayName: '搜狗拼音（文本词库、Bin 格式备份词库和 scel 格式细胞词库）',
-      extensions: ['.txt', '.bin', '.scel'],
+      displayName: '搜狗拼音（文本与 SCEL 细胞词库）',
+      extensions: ['.txt', '.scel'],
       icon: Icons.keyboard_outlined,
       wikiUrl: 'https://github.com/studyzy/imewlconverter/wiki/Sougou_Pinyin',
     ),
@@ -248,6 +250,55 @@ class ImeFormatInfo {
       extensions: ['.txt', '.uwl'],
       icon: Icons.keyboard_outlined,
       wikiUrl: 'https://github.com/studyzy/imewlconverter/wiki/Ziguang_Pinyin',
+    ),
+
+    ImeFormatInfo(
+      format: ImeFormat.selfDefining,
+      displayName: '自定义文本码表',
+      extensions: ['.txt', '.tsv'],
+      icon: Icons.table_rows_outlined,
+    ),
+    ImeFormatInfo(
+      format: ImeFormat.wordFrequency,
+      displayName: '纯词表 / THUOCL 词频表',
+      extensions: ['.txt', '.tsv'],
+      icon: Icons.format_list_bulleted,
+    ),
+    ImeFormatInfo(
+      format: ImeFormat.qqPhonePinyin,
+      displayName: '手机 QQ 拼音文本词库',
+      extensions: ['.txt'],
+      icon: Icons.smartphone,
+    ),
+    ImeFormatInfo(
+      format: ImeFormat.baiduPhonePinyin,
+      displayName: '手机百度拼音文本词库',
+      extensions: ['.txt'],
+      icon: Icons.smartphone,
+    ),
+    ImeFormatInfo(
+      format: ImeFormat.wubi86,
+      displayName: '五笔 86',
+      extensions: ['.txt'],
+      icon: Icons.keyboard_outlined,
+    ),
+    ImeFormatInfo(
+      format: ImeFormat.wubi98,
+      displayName: '五笔 98',
+      extensions: ['.txt'],
+      icon: Icons.keyboard_outlined,
+    ),
+    ImeFormatInfo(
+      format: ImeFormat.wubiNewAge,
+      displayName: '五笔新世纪',
+      extensions: ['.txt'],
+      icon: Icons.keyboard_outlined,
+    ),
+    ImeFormatInfo(
+      format: ImeFormat.emoji,
+      displayName: 'Emoji 码表',
+      extensions: ['.txt'],
+      icon: Icons.emoji_emotions_outlined,
     ),
 
     // 手机端

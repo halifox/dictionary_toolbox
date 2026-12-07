@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:developer' as developer;
 
 import 'package:archive/archive.dart';
 
@@ -65,11 +66,13 @@ class GboardParser extends BaseParser {
             word: word,
             shortcut: pinyin.isEmpty ? null : pinyin,
             frequency: 1,
-            locale: 'zh_CN',
+            locale: parts.length < 3 || parts[2].trim().isEmpty
+                ? null
+                : parts[2].trim().replaceAll('-', '_'),
           ),
         );
       } catch (e) {
-        print('Gboard解析词条失败 (行 $i): $e');
+        developer.log('Gboard解析词条失败 (行 $i): $e');
         continue;
       }
     }

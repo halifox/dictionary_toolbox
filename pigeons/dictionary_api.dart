@@ -53,4 +53,7 @@ abstract class DictionaryApi {
 
   @TaskQueue(type: TaskQueueType.serialBackgroundThread)
   int modifyWord(int id, TableEntryData word);
+
+  @TaskQueue(type: TaskQueueType.serialBackgroundThread)
+  int changeWordIfUnchanged(TableEntryData previous, TableEntryData? replacement);
 }

@@ -1,0 +1,197 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:puredict/generated/dictionary_api.g.dart';
+import 'package:puredict/main.dart' as app;
+import 'package:puredict/models/dictionary_words.dart';
+import 'package:puredict/services/dictionary_catalog.dart';
+import 'package:puredict/services/dictionary_exchange.dart';
+import 'package:puredict/services/dictionary_files.dart';
+import 'package:puredict/services/dictionary_storage.dart';
+import 'package:puredict/services/system_dictionary.dart';
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  late final catalog = DictionaryCatalog().load();
+
+  testWidgets(
+    'Android system dictionary inserts, reads, batches and uninstalls',
+    (tester) async {
+      app.main();
+      await tester.pumpAndSettle();
+      final api = DictionaryApi();
+      final storage = DictionaryStorage();
+      final system = SystemDictionary(api, storage);
+      expect(
+        await api.checkImeStatus(),
+        isTrue,
+        reason: 'Enable PureDict on the isolated emulator before running.',
+      );
+      final stamp = DateTime.now().millisecondsSinceEpoch;
+      final personal = TableEntryData(
+        word: 'PureDict personal $stamp',
+        locale: 'en_US',
+      );
+      final imported = TableEntryData(
+        word: 'PureDict imported $stamp',
+        shortcut: 'pdtest',
+        locale: 'en_US',
+        frequency: 32,
+      );
+      final packId = 'test:$stamp';
+      try {
+        await system.save(personal);
+        final preview = ImportPreview(
+          title: 'Android verification',
+          sourceId: packId,
+          entries: [personal, imported],
+        );
+        expect(
+          (await system.install(preview, preview.words, (_, _) {})).inserted,
+          1,
+        );
+        final live = (await system.words())
+            .where((word) => word.word.endsWith('$stamp'))
+            .toList();
+        expect(
+          live.map((word) => word.word),
+          containsAll([personal.word, imported.word]),
+        );
+        expect(
+          live.firstWhere((word) => word.word == imported.word).shortcut,
+          'pdtest',
+        );
+        final exchange = DictionaryExchange();
+        final groups = (await storage.read())
+            .where((group) => group.id == packId)
+            .toList();
+        final backup = exchange.readBackup(
+          utf8.decode(
+            exchange.encode(live, ExportFormat.backup, groups: groups),
+          ),
+          'Android backup',
+        );
+        expect(await system.uninstall({packId}), 1);
+        expect(
+          (await system.install(backup, backup.words, (_, _) {})).inserted,
+          1,
+        );
+        expect(
+          await system.setLocale(
+            live.where((word) => word.word == personal.word).toList(),
+            'en_GB',
+          ),
+          1,
+        );
+        expect(await system.uninstall({packId}), 1);
+        final remaining = (await system.words())
+            .where((word) => word.word.endsWith('$stamp'))
+            .single;
+        expect(remaining.word, personal.word);
+        expect(remaining.locale, 'en_GB');
+        expect(
+          DictionaryExchange().encode([remaining], ExportFormat.gboard),
+          isNotEmpty,
+        );
+      } finally {
+        final known = (await system.words()).where(
+          (word) => word.word.endsWith('$stamp'),
+        );
+        await system.deleteWords(known.map((word) => word.id!).toSet());
+        await system.uninstall({packId});
+      }
+    },
+  );
+
+  testWidgets('external dictionary downloads and parses on Android', (
+    tester,
+  ) async {
+    final sources = await catalog;
+    final remote = sources.firstWhere((source) => source.id == 'thuocl:car');
+    final service = DictionaryFiles();
+    final preview = await service.fetch(remote, (_, _) {}, refresh: true);
+    expect(preview.sourceId, remote.id);
+    expect(preview.words.length, greaterThan(1000));
+    expect(preview.words.every((word) => word.locale == 'zh_CN'), isTrue);
+  });
+
+  const expectedPyimCounts = {
+    'art': 507,
+    'culture': 35,
+    'economy': 1066,
+    'geology': 585,
+    'history': 189,
+    'life': 2473,
+    'nature': 450,
+    'people': 2071,
+    'science': 400,
+    'society': 9169,
+    'sport': 95,
+    'technology': 424,
+  };
+  for (final entry in expectedPyimCounts.entries) {
+    testWidgets(
+      '${entry.key} libpinyin table downloads, parses and imports in full',
+      (tester) async {
+        final source = (await catalog).singleWhere(
+          (source) => source.id == 'pyim-legacy:${entry.key}',
+        );
+        expect(source.version, '2.8.1');
+        final system = SystemDictionary(DictionaryApi(), DictionaryStorage());
+        final before = (await system.words()).map((word) => word.id!).toSet();
+        final imported = await DictionaryFiles().fetch(
+          source,
+          (_, _) {},
+          refresh: true,
+        );
+        expect(imported.words, hasLength(entry.value));
+        expect(imported.failures, isEmpty);
+        expect(imported.sourceId, source.id);
+        expect(
+          imported.words.every(
+            (word) => word.locale == 'zh_CN' && word.shortcut != null,
+          ),
+          isTrue,
+        );
+
+        final expected = {
+          for (final word in imported.words) word.key: word.frequency,
+        };
+        final packId = 'verification:${source.id}';
+        final preview = ImportPreview(
+          title: source.title,
+          sourceId: packId,
+          entries: imported.words,
+        );
+        try {
+          final result = await system.install(
+            preview,
+            preview.words,
+            (_, _) {},
+          );
+          expect(result.inserted, expected.length);
+          expect(result.existing, 0);
+          final actual = {
+            for (final word in await system.words())
+              if (!before.contains(word.id)) word.key: word.frequency,
+          };
+          expect(actual.length, expected.length);
+          final differences = expected.entries
+              .where((entry) => actual[entry.key] != entry.value)
+              .length;
+          expect(
+            differences,
+            0,
+            reason: 'Imported words, shortcuts and frequencies must match.',
+          );
+        } finally {
+          await system.uninstall({packId});
+        }
+        expect((await system.words()).map((word) => word.id!).toSet(), before);
+        debugPrint('Verified ${source.category}: ${expected.length} words');
+      },
+    );
+  }
+}
