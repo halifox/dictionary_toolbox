@@ -58,7 +58,7 @@ f7524db1f228c9e90cfeac53680b9c19b588f554a63d6fbc6b02a805d63e29cd
 
 ## 从源码运行与构建
 
-使用 Flutter **3.50.1**、JDK **17**、Android SDK Platform **36**。GitHub Actions 使用相同版本。
+使用 Flutter **3.50.1**、JDK **21**、Android SDK Platform **36**。GitHub Actions 使用相同版本。
 
 ```bash
 flutter pub get --enforce-lockfile
