@@ -6,6 +6,9 @@ import '../generated/dictionary_api.g.dart';
 import '../models/dictionary_words.dart';
 import '../models/keyboard_target.dart';
 import '../providers/dictionary_providers.dart';
+import '../services/dictionary_drafts.dart';
+import 'dictionary_backup.dart';
+import 'dictionary_draft_page.dart';
 import 'dictionary_ui.dart';
 import 'dictionary_update_sheet.dart';
 
@@ -25,14 +28,7 @@ class PreviewPage extends HookConsumerWidget {
     final existing = permission ? ref.watch(userWordsProvider).value : null;
     final groups = ref.watch(installedDictionariesProvider).value;
     final previous = groups
-        ?.where(
-          (group) =>
-              (preview.sourceId != null && group.id == preview.sourceId) ||
-              (preview.legacyCategory != null &&
-                  group.id.startsWith('legacy:') &&
-                  group.legacyCategory == preview.legacyCategory &&
-                  group.name == preview.title),
-        )
+        ?.where((group) => group.id == preview.sourceId)
         .firstOrNull;
     final term = query.value.trim().toLowerCase();
     final visible = useMemoized(() {
@@ -67,15 +63,35 @@ class PreviewPage extends HookConsumerWidget {
         selectedCount == preview.words.length &&
         preview.failures.isEmpty &&
         !preview.isBackup;
+    final canRestoreSources =
+        preview.isBackup && preview.onlineBackup.hasSources;
 
     return DictionaryPage(
       title: preview.isBackup ? '恢复预览' : '词库预览',
       actions: [
+        if (!preview.isBackup)
+          IconButton(
+            tooltip: '整理为草稿',
+            icon: const Icon(Icons.edit_note_rounded),
+            onPressed: selectedCount == 0 || busy
+                ? null
+                : () => openDraft(
+                    context,
+                    DictionaryDraft.create(
+                      preview.title,
+                      preview.sourceRows.where(contains),
+                    ),
+                  ),
+          ),
         IconButton(
           tooltip: '导出选中词条',
           onPressed: selectedCount == 0 || busy
               ? null
-              : () => exportWords(context, chosen()),
+              : () => exportWords(
+                  context,
+                  chosen(),
+                  sourceRows: preview.sourceRows.where(contains).toList(),
+                ),
           icon: const Icon(Icons.ios_share_rounded),
         ),
       ],
@@ -110,6 +126,10 @@ class PreviewPage extends HookConsumerWidget {
                   Text(
                     '恢复以合并方式写入。备份包含 ${preview.groups.length} 个分组，已存在的词条会保留。',
                   ),
+                  if (canRestoreSources)
+                    Text(
+                      '包含 ${preview.onlineBackup.favorites.length} 个收藏和 ${preview.onlineBackup.subscriptions.length} 个订阅。',
+                    ),
                 ],
                 if (previous != null)
                   ListTile(
@@ -223,16 +243,52 @@ class PreviewPage extends HookConsumerWidget {
         child: SizedBox(
           width: double.infinity,
           child: FilledButton.icon(
-            onPressed: selectedCount == 0 || busy
+            onPressed: (selectedCount == 0 && !canRestoreSources) || busy
                 ? null
                 : () => runAction(context, () async {
                     final words = chosen();
                     final destination = target.value;
                     if (destination != KeyboardTarget.android) {
-                      await exportWords(context, words, target: destination);
+                      await exportWords(
+                        context,
+                        words,
+                        target: destination,
+                        sourceRows: preview.sourceRows.where(contains).toList(),
+                      );
                       return;
                     }
-                    if (!await requireIme(context, ref) || !context.mounted) {
+                    if (words.isNotEmpty &&
+                        (!await requireIme(context, ref) || !context.mounted)) {
+                      return;
+                    }
+                    if (preview.isBackup) {
+                      final live = words.isEmpty
+                          ? const <TableEntryData>[]
+                          : await ref.read(userWordsProvider.future);
+                      if (!context.mounted ||
+                          !await confirmRestore(
+                            context,
+                            words,
+                            live,
+                            preview.onlineBackup,
+                          ) ||
+                          !context.mounted) {
+                        return;
+                      }
+                      if (words.isNotEmpty) {
+                        await ref
+                            .read(dictionaryTaskProvider.notifier)
+                            .install(preview, words);
+                      }
+                      if (canRestoreSources && context.mounted) {
+                        await ref
+                            .read(onlineLibraryProvider.notifier)
+                            .restore(preview.onlineBackup);
+                      }
+                      if (context.mounted) {
+                        showMessage(context, '备份已恢复');
+                        Navigator.pop(context);
+                      }
                       return;
                     }
                     if (canUpdate) {
@@ -258,10 +314,10 @@ class PreviewPage extends HookConsumerWidget {
                         .length;
                     final ok = await confirmAction(
                       context,
-                      preview.isBackup ? '确认恢复备份' : '确认写入系统词典',
+                      '确认写入系统词典',
                       '共选择 ${words.length} 条词条'
-                      '${existing == null ? '' : '，其中 $existingCount 条已经存在'}。'
-                      '支持系统词典的输入法可以读取写入结果。',
+                          '${existing == null ? '' : '，其中 $existingCount 条已经存在'}。'
+                          '支持系统词典的输入法可以读取写入结果。',
                     );
                     if (!ok || !context.mounted) return;
                     final result = await ref
@@ -282,9 +338,10 @@ class PreviewPage extends HookConsumerWidget {
             label: Text(switch (target.value) {
               KeyboardTarget.gboard => '导出 Gboard ZIP',
               KeyboardTarget.rime => '导出 Rime 词表',
+              KeyboardTarget.fcitx => '导出 Fcitx5 TXT',
               KeyboardTarget.android when canUpdate => '查看更新差异',
               KeyboardTarget.android when preview.isBackup =>
-                '恢复 $selectedCount 条',
+                selectedCount == 0 ? '恢复来源清单' : '恢复 $selectedCount 条',
               KeyboardTarget.android => '写入 $selectedCount 条',
             }),
           ),

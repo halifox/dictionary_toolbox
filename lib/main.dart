@@ -6,6 +6,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'features/catalog_page.dart';
 import 'features/dictionary_ui.dart';
 import 'features/import_page.dart';
+import 'features/incoming_dictionary_share.dart';
 import 'features/library_page.dart';
 import 'providers/dictionary_providers.dart';
 import 'theme/dictionary_theme.dart';
@@ -18,14 +19,14 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) => DynamicColorBuilder(
     builder: (light, dark) => MaterialApp(
-      title: 'PureDict',
+      title: 'Dictionary Toolbox',
       locale: const Locale('zh'),
       supportedLocales: const [Locale('zh')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       debugShowCheckedModeBanner: false,
       theme: dictionaryTheme(Brightness.light, light),
       darkTheme: dictionaryTheme(Brightness.dark, dark),
-      home: const _Home(),
+      home: const IncomingDictionaryShare(child: _Home()),
     ),
   );
 }
@@ -88,7 +89,7 @@ class _Home extends HookConsumerWidget {
           ],
         );
         return Scaffold(
-          appBar: AppBar(title: const Text('PureDict')),
+          appBar: AppBar(title: const Text('词库工具箱')),
           body: wide
               ? Row(
                   children: [

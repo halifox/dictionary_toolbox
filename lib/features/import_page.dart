@@ -1,4 +1,3 @@
-import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -7,8 +6,9 @@ import 'package:url_launcher/url_launcher.dart';
 import '../models/dictionary_source.dart';
 import '../models/ime_format.dart';
 import '../providers/dictionary_providers.dart';
-import '../services/dictionary_files.dart';
+import 'dictionary_draft_page.dart';
 import 'dictionary_ui.dart';
+import 'mapped_table_page.dart';
 import 'preview_page.dart';
 
 class ImportPage extends HookConsumerWidget {
@@ -87,6 +87,19 @@ class ImportPage extends HookConsumerWidget {
           '文本词库如果共用 .txt 扩展名，需要选择来源格式。Rime 外层词表和子表可以一起选，也可选择 Rime 格式后导入词表 ZIP。',
           style: Theme.of(context).textTheme.bodyMedium,
         ),
+        const SizedBox(height: 12),
+        ListTile(
+          leading: const Icon(Icons.table_chart_outlined),
+          title: const Text('映射 CSV / TSV 列'),
+          onTap: busy ? null : () => openMappedTable(context),
+        ),
+        ListTile(
+          leading: const Icon(Icons.edit_note_rounded),
+          title: const Text('整理草稿'),
+          onTap: () => Navigator.of(
+            context,
+          ).push<void>(MaterialPageRoute(builder: (_) => const DraftsPage())),
+        ),
       ],
     );
   }
@@ -97,13 +110,10 @@ Future<void> selectImportFiles(
   WidgetRef ref,
   ImeFormat format,
 ) => runAction(context, () async {
-  final result = await FilePicker.pickFiles();
-  if (result.isEmpty || !context.mounted) return;
-  final inputs = [
-    for (final file in result)
-      if (file.path case final String path) ImportFile(file.name, path),
-  ];
-  if (inputs.isEmpty) throw StateError('未能读取所选文件。');
+  final inputs = await pickDictionaryFiles();
+  if (inputs.isEmpty || !context.mounted) return;
+  if (format == ImeFormat.unknown && await tryMapTable(context, inputs)) return;
+  if (!context.mounted) return;
   final preview = await ref
       .read(dictionaryTaskProvider.notifier)
       .parse(inputs, format);
@@ -189,12 +199,26 @@ class _FormatPicker extends HookWidget {
 }
 
 class LinkImportPage extends HookConsumerWidget {
-  const LinkImportPage({super.key});
+  const LinkImportPage({
+    super.key,
+    this.initialUrl = '',
+    this.oldSource,
+    this.subscribe = false,
+  });
+
+  final String initialUrl;
+  final DictionarySource? oldSource;
+  final bool subscribe;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final controller = useTextEditingController();
-    final selected = useState(ImeFormat.unknown);
+    final controller = useTextEditingController(
+      text: oldSource?.files.firstOrNull ?? initialUrl,
+    );
+    final name = useTextEditingController(text: oldSource?.title);
+    final selected = useState(oldSource?.format ?? ImeFormat.unknown);
+    final scheme = useState(oldSource?.scheme);
+    final keep = useState(oldSource != null || subscribe);
     final busy = ref.watch(dictionaryTaskProvider) != null;
     final label =
         ImeFormatInfo.allFormats
@@ -221,6 +245,28 @@ class LinkImportPage extends HookConsumerWidget {
             decoration: const InputDecoration(labelText: 'HTTPS 下载地址'),
           ),
           const SizedBox(height: 12),
+          SwitchListTile(
+            title: const Text('保存为订阅'),
+            value: keep.value,
+            onChanged: oldSource != null ? null : (value) => keep.value = value,
+          ),
+          if (keep.value) ...[
+            TextField(
+              controller: name,
+              decoration: const InputDecoration(labelText: '词库名称（可选）'),
+            ),
+            ListTile(
+              title: const Text('输入方案'),
+              trailing: DropdownButton<InputScheme>(
+                value: scheme.value ?? InputScheme.other,
+                items: [
+                  for (final entry in InputScheme.values)
+                    DropdownMenuItem(value: entry, child: Text(entry.label)),
+                ],
+                onChanged: (value) => scheme.value = value,
+              ),
+            ),
+          ],
           Card.filled(
             child: ListTile(
               title: const Text('文件格式'),
@@ -250,9 +296,11 @@ class LinkImportPage extends HookConsumerWidget {
                       throw const FormatException('请输入有效的 HTTPS 下载地址。');
                     }
                     final source = DictionarySource(
-                      id: 'url:$uri',
-                      title:
-                          uri.pathSegments.lastOrNull?.trim().isNotEmpty == true
+                      id: oldSource?.id ?? 'url:$uri',
+                      title: name.text.trim().isNotEmpty
+                          ? name.text.trim()
+                          : uri.pathSegments.lastOrNull?.trim().isNotEmpty ==
+                                true
                           ? uri.pathSegments.last
                           : uri.host,
                       publisher: uri.host,
@@ -261,10 +309,17 @@ class LinkImportPage extends HookConsumerWidget {
                       files: [uri.toString()],
                       homepage: uri.toString(),
                       locale: null,
+                      scheme: scheme.value,
                     );
                     final preview = await ref
                         .read(dictionaryTaskProvider.notifier)
-                        .download(source);
+                        .download(source, refresh: keep.value);
+                    if (!context.mounted) return;
+                    if (keep.value) {
+                      await ref
+                          .read(onlineLibraryProvider.notifier)
+                          .subscribe(source);
+                    }
                     if (!context.mounted) return;
                     await Navigator.of(context).push(
                       MaterialPageRoute<void>(

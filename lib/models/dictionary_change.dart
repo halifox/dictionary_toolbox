@@ -30,6 +30,10 @@ List<Object?> encodeDictionaryWord(TableEntryData word) => [
   word.locale,
   word.shortcut,
   word.appId,
+  if (word.originalCode != null || word.originalWeight != null) ...[
+    word.originalCode,
+    word.originalWeight,
+  ],
 ];
 
 TableEntryData decodeDictionaryWord(List<dynamic> value) => TableEntryData(
@@ -39,6 +43,8 @@ TableEntryData decodeDictionaryWord(List<dynamic> value) => TableEntryData(
   locale: value[3] as String?,
   shortcut: value[4] as String?,
   appId: value[5] as int?,
+  originalCode: value.length >= 8 ? value[6] as String? : null,
+  originalWeight: value.length >= 8 ? value[7] as String? : null,
 );
 
 TableEntryData dictionaryWordWithId(TableEntryData row, int id) =>
@@ -49,4 +55,6 @@ TableEntryData dictionaryWordWithId(TableEntryData row, int id) =>
       locale: row.locale,
       shortcut: row.shortcut,
       appId: row.appId,
+      originalCode: row.originalCode,
+      originalWeight: row.originalWeight,
     );

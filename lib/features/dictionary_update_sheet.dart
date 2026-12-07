@@ -110,10 +110,15 @@ class _UpdateSheet extends HookWidget {
     if (before == null || after == null) {
       return '$word · ${(after ?? before)!.shortcut ?? '无编码'}';
     }
-    if (before.shortcut != after.shortcut) {
-      return '$word · ${before.shortcut ?? '无编码'} → ${after.shortcut ?? '无编码'}'
+    final beforeCode = before.originalCode ?? before.shortcut;
+    final afterCode = after.originalCode ?? after.shortcut;
+    if (beforeCode != afterCode) {
+      return '$word · ${beforeCode ?? '无编码'} → ${afterCode ?? '无编码'}'
           '${before.frequency == after.frequency ? '' : ' · 词频 ${before.frequency} → ${after.frequency}'}';
     }
-    return '$word · 词频 ${before.frequency} → ${after.frequency}';
+    final original =
+        before.originalWeight != null && after.originalWeight != null;
+    return '$word · 词频 ${original ? before.originalWeight : before.frequency}'
+        ' → ${original ? after.originalWeight : after.frequency}';
   }
 }

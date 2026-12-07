@@ -105,6 +105,8 @@ class TableEntryData {
     this.locale,
     this.shortcut,
     this.appId,
+    this.originalCode,
+    this.originalWeight,
   });
 
   int? id;
@@ -119,6 +121,10 @@ class TableEntryData {
 
   int? appId;
 
+  String? originalCode;
+
+  String? originalWeight;
+
   List<Object?> _toList() {
     return <Object?>[
       id,
@@ -127,6 +133,8 @@ class TableEntryData {
       locale,
       shortcut,
       appId,
+      originalCode,
+      originalWeight,
     ];
   }
 
@@ -142,6 +150,8 @@ class TableEntryData {
       locale: result[3] as String?,
       shortcut: result[4] as String?,
       appId: result[5] as int?,
+      originalCode: result[6] as String?,
+      originalWeight: result[7] as String?,
     );
   }
 
@@ -154,7 +164,7 @@ class TableEntryData {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(id, other.id) && _deepEquals(word, other.word) && _deepEquals(frequency, other.frequency) && _deepEquals(locale, other.locale) && _deepEquals(shortcut, other.shortcut) && _deepEquals(appId, other.appId);
+    return _deepEquals(id, other.id) && _deepEquals(word, other.word) && _deepEquals(frequency, other.frequency) && _deepEquals(locale, other.locale) && _deepEquals(shortcut, other.shortcut) && _deepEquals(appId, other.appId) && _deepEquals(originalCode, other.originalCode) && _deepEquals(originalWeight, other.originalWeight);
   }
 
   @override
@@ -203,7 +213,7 @@ class DictionaryApi {
   final String pigeonVar_messageChannelSuffix;
 
   Future<bool> checkImeStatus() async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.puredict.DictionaryApi.checkImeStatus$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channelName = 'dev.flutter.pigeon.dictionary_toolbox.DictionaryApi.checkImeStatus$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -222,7 +232,7 @@ class DictionaryApi {
   }
 
   Future<void> openImeSettings() async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.puredict.DictionaryApi.openImeSettings$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channelName = 'dev.flutter.pigeon.dictionary_toolbox.DictionaryApi.openImeSettings$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -240,7 +250,7 @@ class DictionaryApi {
   }
 
   Future<List<TableEntryData>> queryWords() async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.puredict.DictionaryApi.queryWords$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channelName = 'dev.flutter.pigeon.dictionary_toolbox.DictionaryApi.queryWords$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -259,7 +269,7 @@ class DictionaryApi {
   }
 
   Future<List<int>> addWords(List<TableEntryData> words) async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.puredict.DictionaryApi.addWords$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channelName = 'dev.flutter.pigeon.dictionary_toolbox.DictionaryApi.addWords$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -278,7 +288,7 @@ class DictionaryApi {
   }
 
   Future<void> clearDictionary() async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.puredict.DictionaryApi.clearDictionary$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channelName = 'dev.flutter.pigeon.dictionary_toolbox.DictionaryApi.clearDictionary$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -296,7 +306,7 @@ class DictionaryApi {
   }
 
   Future<int> removeWords(List<int> ids) async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.puredict.DictionaryApi.removeWords$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channelName = 'dev.flutter.pigeon.dictionary_toolbox.DictionaryApi.removeWords$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -315,7 +325,7 @@ class DictionaryApi {
   }
 
   Future<List<TableEntryData>> findWords(List<int> ids) async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.puredict.DictionaryApi.findWords$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channelName = 'dev.flutter.pigeon.dictionary_toolbox.DictionaryApi.findWords$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -334,7 +344,7 @@ class DictionaryApi {
   }
 
   Future<int> addWord(TableEntryData word) async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.puredict.DictionaryApi.addWord$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channelName = 'dev.flutter.pigeon.dictionary_toolbox.DictionaryApi.addWord$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -353,7 +363,7 @@ class DictionaryApi {
   }
 
   Future<int> modifyWord(int id, TableEntryData word) async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.puredict.DictionaryApi.modifyWord$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channelName = 'dev.flutter.pigeon.dictionary_toolbox.DictionaryApi.modifyWord$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -372,7 +382,7 @@ class DictionaryApi {
   }
 
   Future<int> changeWordIfUnchanged(TableEntryData previous, TableEntryData? replacement) async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.puredict.DictionaryApi.changeWordIfUnchanged$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channelName = 'dev.flutter.pigeon.dictionary_toolbox.DictionaryApi.changeWordIfUnchanged$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,

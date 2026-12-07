@@ -21,12 +21,10 @@ class DictionaryUpdatePlan {
   final List<DictionaryChange> removals;
   final int protectedCount;
 
-  Iterable<DictionaryChange> get codeChanges => edits.where(
-    (change) => change.before!.shortcut != change.after!.shortcut,
-  );
-  Iterable<DictionaryChange> get frequencyChanges => edits.where(
-    (change) => change.before!.shortcut == change.after!.shortcut,
-  );
+  Iterable<DictionaryChange> get codeChanges =>
+      edits.where((change) => _codeChanged(change.before!, change.after!));
+  Iterable<DictionaryChange> get frequencyChanges =>
+      edits.where((change) => !_codeChanged(change.before!, change.after!));
 
   String get fingerprint => jsonEncode([
     previous.id,
@@ -53,7 +51,9 @@ class DictionaryUpdater {
     List<InstalledDictionary> groups,
     List<TableEntryData> live,
   ) {
-    final group = groups.where((item) => _matches(item, preview)).firstOrNull;
+    final group = groups
+        .where((item) => item.id == preview.sourceId)
+        .firstOrNull;
     if (group == null) throw StateError('找不到这个词库的安装记录。');
 
     final liveById = {for (final row in live) row.id!: row};
@@ -88,8 +88,26 @@ class DictionaryUpdater {
         }
       } else if (next == null) {
         obsolete.add(DictionaryChange(previous, null));
-      } else if (previous.normalized().frequency != next.frequency) {
-        edits.add(DictionaryChange(previous, _replacement(previous, next)));
+      } else {
+        final weightChanged =
+            baseline.originalWeight != null && next.originalWeight != null
+            ? baseline.originalWeight != next.originalWeight
+            : previous.normalized().frequency != next.frequency;
+        if (weightChanged || _codeChanged(baseline, next)) {
+          edits.add(
+            DictionaryChange(
+              dictionaryWordWithId(
+                _replacement(previous, previous, source: baseline),
+                id,
+              ),
+              _replacement(
+                previous,
+                next,
+                frequency: weightChanged ? next.frequency : previous.frequency,
+              ),
+            ),
+          );
+        }
       }
     }
 
@@ -158,6 +176,7 @@ class DictionaryUpdater {
       final byKey = {
         for (final word in liveById.values) word.normalized().key: word,
       };
+      final incomingKeys = {for (final word in preview.words) word.key};
       final members = previous.wordIds.where(liveById.containsKey).toSet();
       final owned = previous.ownedIds.where(liveById.containsKey).toSet();
       final baseline = {
@@ -169,7 +188,13 @@ class DictionaryUpdater {
           final id = actual.id!;
           members.add(id);
           if (_sameWord(word, actual)) {
-            baseline.putIfAbsent(id, () => dictionaryWordWithId(word, id));
+            final snapshot = baseline[id];
+            if (snapshot == null ||
+                (_sameWord(snapshot, word) &&
+                    snapshot.originalCode == null &&
+                    snapshot.originalWeight == null)) {
+              baseline[id] = dictionaryWordWithId(word, id);
+            }
           }
         }
       }
@@ -190,8 +215,18 @@ class DictionaryUpdater {
         wordIds: members.toList(),
         ownedIds: owned.toList(),
         sourceWords: baseline,
+        sourceAlternatives: [
+          for (final row in previous.sourceAlternatives)
+            if (liveById.containsKey(row.id) && !incomingKeys.contains(row.key))
+              row,
+          ...preview.alternatives({
+            for (final row in preview.words)
+              if (byKey[row.key]?.id case final int id
+                  when baseline.containsKey(id))
+                row.key: id,
+          }),
+        ],
         installedAt: DateTime.now(),
-        legacyCategory: previous.legacyCategory,
         rollback: membershipChanged || completed.isNotEmpty
             ? DictionaryRollback(previous, completed)
             : previous.rollback,
@@ -278,8 +313,12 @@ class DictionaryUpdater {
                       ids[entry.key] ?? entry.key,
                     ),
               },
+              sourceAlternatives: [
+                for (final row in previous.sourceAlternatives)
+                  if (ids.containsKey(row.id) || byId.containsKey(row.id))
+                    dictionaryWordWithId(row, ids[row.id] ?? row.id!),
+              ],
               installedAt: previous.installedAt,
-              legacyCategory: previous.legacyCategory,
             )
           else
             item,
@@ -396,8 +435,10 @@ class DictionaryUpdater {
         for (final entry in group.sourceWords.entries)
           remap(entry.key): remapWord(entry.value)!,
       },
+      sourceAlternatives: group.sourceAlternatives
+          .map((row) => remapWord(row)!)
+          .toList(),
       installedAt: group.installedAt,
-      legacyCategory: group.legacyCategory,
       rollback: rollback == null
           ? null
           : DictionaryRollback(_remapGroup(rollback.previous, ids), [
@@ -411,25 +452,30 @@ class DictionaryUpdater {
   }
 }
 
-bool _matches(InstalledDictionary group, ImportPreview preview) =>
-    group.id == preview.sourceId ||
-    (preview.legacyCategory != null &&
-        group.id.startsWith('legacy:') &&
-        group.legacyCategory == preview.legacyCategory &&
-        group.name == preview.title);
-
 bool _sameWord(TableEntryData a, TableEntryData b) {
   final left = a.normalized();
   final right = b.normalized();
   return left.key == right.key && left.frequency == right.frequency;
 }
 
-TableEntryData _replacement(TableEntryData before, TableEntryData next) =>
-    TableEntryData(
-      id: before.id,
-      word: next.word,
-      shortcut: next.shortcut,
-      locale: next.locale,
-      frequency: next.frequency,
-      appId: before.appId,
-    );
+bool _codeChanged(TableEntryData a, TableEntryData b) =>
+    a.shortcut != b.shortcut ||
+    (a.originalCode != null &&
+        b.originalCode != null &&
+        a.originalCode != b.originalCode);
+
+TableEntryData _replacement(
+  TableEntryData before,
+  TableEntryData next, {
+  TableEntryData? source,
+  int? frequency,
+}) => TableEntryData(
+  id: before.id,
+  word: next.word,
+  shortcut: next.shortcut,
+  locale: next.locale,
+  frequency: frequency ?? next.frequency,
+  appId: before.appId,
+  originalCode: (source ?? next).originalCode,
+  originalWeight: (source ?? next).originalWeight,
+);

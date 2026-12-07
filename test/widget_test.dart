@@ -2,13 +2,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:puredict/features/preview_page.dart';
-import 'package:puredict/generated/dictionary_api.g.dart';
-import 'package:puredict/main.dart';
-import 'package:puredict/models/dictionary_source.dart';
-import 'package:puredict/models/dictionary_words.dart';
-import 'package:puredict/models/ime_format.dart';
-import 'package:puredict/providers/dictionary_providers.dart';
+import 'package:dictionary_toolbox/features/preview_page.dart';
+import 'package:dictionary_toolbox/generated/dictionary_api.g.dart';
+import 'package:dictionary_toolbox/main.dart';
+import 'package:dictionary_toolbox/models/dictionary_source.dart';
+import 'package:dictionary_toolbox/models/dictionary_words.dart';
+import 'package:dictionary_toolbox/models/ime_format.dart';
+import 'package:dictionary_toolbox/providers/dictionary_providers.dart';
 
 void main() {
   testWidgets('catalog, conversion and library work on a small screen', (
@@ -61,7 +61,7 @@ void main() {
     expect(find.text('系统个人词典'), findsOneWidget);
     await tester.tap(find.text('系统个人词典'));
     await tester.pumpAndSettle();
-    expect(find.text('启用 PureDict 后可管理词条'), findsOneWidget);
+    expect(find.text('启用词库工具箱 后可管理词条'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -139,7 +139,7 @@ void main() {
     }
     await tester.tap(find.text('写入 1 条'));
     await tester.pumpAndSettle();
-    expect(find.text('启用 PureDict'), findsOneWidget);
+    expect(find.text('启用词库工具箱'), findsOneWidget);
   });
 }
 

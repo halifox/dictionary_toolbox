@@ -1,4 +1,4 @@
-package com.halifox.puredict
+package com.halifox.dictionarytoolbox
 
 import android.inputmethodservice.InputMethodService
 

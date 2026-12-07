@@ -8,8 +8,10 @@ import '../models/ime_format.dart';
 import '../models/installed_dictionary.dart';
 import '../providers/dictionary_providers.dart';
 import 'catalog_page.dart';
+import 'dictionary_backup.dart';
 import 'dictionary_ui.dart';
 import 'import_page.dart';
+import 'source_updates_page.dart';
 
 class LibraryPage extends ConsumerWidget {
   const LibraryPage({super.key});
@@ -30,6 +32,14 @@ class LibraryPage extends ConsumerWidget {
         ),
         const SizedBox(height: 16),
         _LibraryLink(
+          icon: Icons.cloud_sync_outlined,
+          title: '词库更新',
+          description: '检查已安装、收藏和订阅的在线词库',
+          onTap: () => Navigator.of(context).push<void>(
+            MaterialPageRoute(builder: (_) => const SourceUpdatesPage()),
+          ),
+        ),
+        _LibraryLink(
           icon: Icons.edit_note_rounded,
           title: '系统个人词典',
           description: '查看词条、快捷码和语言，支持批量操作',
@@ -49,29 +59,12 @@ class LibraryPage extends ConsumerWidget {
           icon: Icons.file_upload_outlined,
           title: '备份系统词典',
           description: '保留词条、快捷码、语言、词频和安装分组',
-          onTap: busy
-              ? null
-              : () => runAction(context, () async {
-                  if (!await requireIme(context, ref) || !context.mounted) {
-                    return;
-                  }
-                  final words = await ref.read(userWordsProvider.future);
-                  final groups = await ref.read(
-                    installedDictionariesProvider.future,
-                  );
-                  if (!context.mounted) return;
-                  await exportWords(
-                    context,
-                    words,
-                    groups: groups,
-                    backupOnly: true,
-                  );
-                }),
+          onTap: busy ? null : () => backupDictionary(context, ref),
         ),
         _LibraryLink(
           icon: Icons.restore_rounded,
           title: '恢复备份',
-          description: '选择 PureDict JSON 备份，预览后合并到系统词典',
+          description: '选择 词库工具箱 JSON 备份，预览后合并到系统词典',
           onTap: busy
               ? null
               : () => selectImportFiles(context, ref, ImeFormat.exchange),
@@ -79,7 +72,7 @@ class LibraryPage extends ConsumerWidget {
         _LibraryLink(
           icon: Icons.keyboard_outlined,
           title: 'Android 输入法设置',
-          description: enabled ? 'PureDict 已启用' : '启用 PureDict 后可读写系统词典',
+          description: enabled ? '词库工具箱已启用' : '启用词库工具箱 后可读写系统词典',
           onTap: () => openImeSettings(context, ref),
         ),
         _LibraryLink(
@@ -187,7 +180,7 @@ class UserWordsPage extends HookConsumerWidget {
         if (!enabled) {
           return PageNotice(
             icon: Icons.keyboard_outlined,
-            title: '启用 PureDict 后可管理词条',
+            title: '启用词库工具箱 后可管理词条',
             message: '在 Android 设置里启用辅助输入法，日常输入仍可使用原来的键盘。',
             action: FilledButton(
               onPressed: () => openImeSettings(context, ref),
@@ -562,16 +555,8 @@ class InstalledPackPage extends HookConsumerWidget {
     final busy = ref.watch(dictionaryTaskProvider) != null;
     final catalog = ref.watch(catalogProvider).value;
     final source = useMemoized(
-      () => catalog
-          ?.where(
-            (source) =>
-                source.id == id ||
-                (id.startsWith('legacy:') &&
-                    group?.legacyCategory == source.legacyCategory &&
-                    group?.name == source.title),
-          )
-          .firstOrNull,
-      [catalog, group, id],
+      () => catalog?.where((source) => source.id == id).firstOrNull,
+      [catalog, id],
     );
     final words = useMemoized(() {
       final ids = group?.wordIds.toSet() ?? <int>{};
@@ -651,7 +636,7 @@ class InstalledPackPage extends HookConsumerWidget {
             child: !authorized
                 ? PageNotice(
                     icon: Icons.keyboard_outlined,
-                    title: '启用 PureDict 后可以查看此词库',
+                    title: '启用词库工具箱 后可以查看此词库',
                     action: TextButton(
                       onPressed: () => openImeSettings(context, ref),
                       child: const Text('打开设置'),

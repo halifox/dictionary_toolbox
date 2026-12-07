@@ -60,6 +60,43 @@ class RimeParser extends TextParser {
 
   List<String> importedTables(String document) => _readHeader(document).tables;
 
+  List<TableEntryData> parseSnapshot(String content) {
+    final entries = <TableEntryData>[];
+    for (final (index, line) in const LineSplitter().convert(content).indexed) {
+      final clean = line.trim();
+      if (clean.isEmpty ||
+          clean.startsWith('#') ||
+          clean.startsWith('\uFEFF#')) {
+        continue;
+      }
+      final columns = line.split('\t');
+      if (columns.length < 3) {
+        throw FormatException('Rime 用户词库快照第 ${index + 1} 行格式无效。');
+      }
+      final code = columns[0].trim();
+      final word = columns[1].trim();
+      final commits = RegExp(r'(?:^|\s)c=(-?\d+)(?:\s|$)')
+          .firstMatch(columns[2])
+          ?.group(1);
+      final weight = int.tryParse(commits ?? '');
+      if (word.isEmpty || code.isEmpty || weight == null) {
+        throw FormatException('Rime 用户词库快照第 ${index + 1} 行缺少编码、词语或使用次数。');
+      }
+      if (weight < 0) continue;
+      entries.add(
+        TableEntryData(
+          word: word,
+          shortcut: normalizeCode(code),
+          locale: locale,
+          frequency: weight,
+          originalCode: code,
+          originalWeight: commits,
+        ),
+      );
+    }
+    return _normalizeWeights(entries);
+  }
+
   _RimeHeader _readHeader(String document) {
     final start = RegExp(
       r'^---[ \t]*\r?$',
@@ -107,12 +144,17 @@ class RimeParser extends TextParser {
     final word = field(header.word);
     if (word == null || word.isEmpty) return null;
     final code = field(header.code);
-    final weight = double.tryParse(field(header.weight) ?? '');
+    final originalWeight = field(header.weight);
+    final weight = double.tryParse(originalWeight ?? '');
     return TableEntryData(
       word: word,
       shortcut: code == null ? null : normalizeCode(code),
       frequency: weight != null && weight.isFinite ? weight.round() : null,
       locale: locale,
+      originalCode: code == null || code.isEmpty ? null : code,
+      originalWeight: originalWeight == null || originalWeight.isEmpty
+          ? null
+          : originalWeight,
     );
   }
 
@@ -129,6 +171,8 @@ class RimeParser extends TextParser {
           word: entry.word,
           shortcut: entry.shortcut,
           locale: entry.locale,
+          originalCode: entry.originalCode,
+          originalWeight: entry.originalWeight,
           frequency: entry.frequency == null
               ? null
               : 1 +

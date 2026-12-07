@@ -3,22 +3,25 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as path;
-import 'package:puredict/generated/dictionary_api.g.dart';
-import 'package:puredict/models/dictionary_change.dart';
-import 'package:puredict/models/dictionary_words.dart';
-import 'package:puredict/models/ime_format.dart';
-import 'package:puredict/models/installed_dictionary.dart';
-import 'package:puredict/services/dictionary_exchange.dart';
-import 'package:puredict/services/dictionary_files.dart';
-import 'package:puredict/services/dictionary_storage.dart';
-import 'package:puredict/services/dictionary_updates.dart';
-import 'package:puredict/services/system_dictionary.dart';
+import 'package:dictionary_toolbox/generated/dictionary_api.g.dart';
+import 'package:dictionary_toolbox/models/dictionary_change.dart';
+import 'package:dictionary_toolbox/models/dictionary_words.dart';
+import 'package:dictionary_toolbox/models/ime_format.dart';
+import 'package:dictionary_toolbox/models/installed_dictionary.dart';
+import 'package:dictionary_toolbox/models/online_library.dart';
+import 'package:dictionary_toolbox/services/dictionary_exchange.dart';
+import 'package:dictionary_toolbox/services/delimited_dictionary.dart';
+import 'package:dictionary_toolbox/services/dictionary_files.dart';
+import 'package:dictionary_toolbox/services/dictionary_storage.dart';
+import 'package:dictionary_toolbox/services/dictionary_updates.dart';
+import 'package:dictionary_toolbox/services/system_dictionary.dart';
 
 void main() {
   late Directory scratch;
   setUp(
-    () async =>
-        scratch = await Directory.systemTemp.createTemp('puredict-test-'),
+    () async => scratch = await Directory.systemTemp.createTemp(
+      'dictionary-toolbox-test-',
+    ),
   );
   tearDown(() => scratch.delete(recursive: true));
 
@@ -50,7 +53,9 @@ void main() {
       frequency: 92,
     );
     final exchange = DictionaryExchange();
-    for (final format in ExportFormat.values) {
+    for (final format in ExportFormat.values.where(
+      (format) => format != ExportFormat.fcitx,
+    )) {
       final filename = 'test.${format.extension}';
       final file = await File(path.join(scratch.path, filename))
           .writeAsBytes(exchange.encode([word], format));
@@ -68,6 +73,139 @@ void main() {
       }
     }
   });
+
+  test(
+    'Rime export preserves original codes, weights and collapsed tone variants',
+    () async {
+      final source = await File(path.join(scratch.path, 'tone.dict.yaml'))
+          .writeAsString(
+            '---\nname: tone\n...\n地名\tdì míng\t600\n地名\tdí míng\t42\n',
+          );
+      final preview = await DictionaryFiles().parse([
+        ImportFile('tone.dict.yaml', source.path),
+      ], ImeFormat.unknown);
+      expect(preview.words, hasLength(1));
+      expect(preview.sourceRows, hasLength(2));
+      final exported = utf8.decode(
+        DictionaryExchange().encode(
+          preview.sourceRows,
+          ExportFormat.rime,
+          preserveOriginal: true,
+        ),
+      );
+      expect(exported, contains('地名\tdì míng\t600'));
+      expect(exported, contains('地名\tdí míng\t42'));
+
+      final system = SystemDictionary(_MemoryApi(), _MemoryStore());
+      await system.install(preview, preview.words, (_, _) {});
+      final rows = originalRowsForExport(
+        await system.words(),
+        await system.storage.read(),
+      );
+      expect(
+        rows.map((row) => row.originalCode),
+        unorderedEquals(['dì míng', 'dí míng']),
+      );
+      final backup = utf8.decode(
+        DictionaryExchange().encode(
+          rows,
+          ExportFormat.backup,
+          groups: await system.storage.read(),
+        ),
+      );
+      final restored = DictionaryExchange().readBackup(backup, '恢复');
+      expect(
+        restored.sourceRows.map((row) => row.originalWeight),
+        unorderedEquals(['600', '42']),
+      );
+    },
+  );
+
+  test(
+    'Rime UserDB reads active words and Fcitx5 ignores non-pinyin encodings',
+    () async {
+      final file = await File(path.join(scratch.path, 'test.userdb.txt'))
+          .writeAsString(
+            '# Rime user dictionary\n#@/db_name\ttest\n'
+            'pin yin \t拼音\tc=24 d=1 t=12\n'
+            'shan chu \t删除\tc=-1 d=0 t=12\n',
+          );
+      final preview = await DictionaryFiles().parse([
+        ImportFile('test.userdb.txt', file.path),
+      ], ImeFormat.unknown);
+      final word = preview.words.single;
+      expect(word.originalCode, 'pin yin');
+      expect(word.originalWeight, '24');
+      expect(
+        utf8.decode(
+          DictionaryExchange().encode(preview.words, ExportFormat.fcitx),
+        ),
+        "拼音 pin'yin 0\n",
+      );
+      expect(
+        DictionaryExchange.fcitxCode(
+          TableEntryData(word: '五笔', shortcut: 'ggll'),
+        ),
+        isNull,
+      );
+    },
+  );
+
+  test('CSV maps reordered columns and parses quoted delimiters', () {
+    final source = DelimitedDictionary(
+      'weight,code,word\r\n19,ni hao,"你好,世界"\r\n',
+      ',',
+    );
+    final word = source
+        .mapColumns(hasHeader: true, text: 2, code: 1, weight: 0)
+        .single;
+    expect(word.word, '你好,世界');
+    expect(word.shortcut, "ni'hao");
+    expect(word.originalWeight, '19');
+  });
+
+  test(
+    'upstream weight checks ignore scaling changes and show actual raw changes',
+    () async {
+      final system = SystemDictionary(_MemoryApi(), _MemoryStore());
+      final updater = DictionaryUpdater(system);
+      ImportPreview pack(String rawWeight, int frequency) => _updatePack([
+        TableEntryData(
+          word: '地名',
+          shortcut: "di'ming",
+          originalCode: 'dì míng',
+          originalWeight: rawWeight,
+          frequency: frequency,
+        ),
+      ]);
+      final initial = pack('90', 190);
+      await system.install(initial, initial.words, (_, _) {});
+      expect((await updater.review(pack('90', 121))).edits, isEmpty);
+      final changed = await updater.review(pack('91', 190));
+      expect(changed.frequencyChanges.single.before?.originalWeight, '90');
+      expect(changed.frequencyChanges.single.after?.originalWeight, '91');
+    },
+  );
+
+  test(
+    'source-only backup keeps favorites and can be parsed without words',
+    () async {
+      final file = await File(path.join(scratch.path, 'sources.json'))
+          .writeAsBytes(
+            DictionaryExchange().encode(
+              [],
+              ExportFormat.backup,
+              online: const OnlineLibrary(favorites: {'wanxiang:place-names'}),
+            ),
+          );
+      final backup = await DictionaryFiles().parse([
+        ImportFile('sources.json', file.path),
+      ], ImeFormat.unknown);
+      expect(backup.isBackup, isTrue);
+      expect(backup.words, isEmpty);
+      expect(backup.onlineBackup.favorites, {'wanxiang:place-names'});
+    },
+  );
 
   test(
     'reinstall is idempotent and shared and personal words survive uninstall',
@@ -325,16 +463,29 @@ void main() {
     },
   );
 
-  test('legacy records retain their existing word IDs', () {
-    final legacy = InstalledDictionary.fromJson({
-      'name': '旧词库',
-      'source': 'online',
-      'category': 'sogou',
-      'wordIds': [1, 5],
-      'installedAt': '2025-01-01T00:00:00.000Z',
-    });
-    expect(legacy.legacyCategory, 'sogou');
-    expect(legacy.ownedIds, [1, 5]);
+  test('4.x import rejects PureDict backups and TSV exports', () async {
+    final backup = await File(path.join(scratch.path, 'puredict.json'))
+        .writeAsString(
+          jsonEncode({
+            'format': 'puredict-backup',
+            'version': 1,
+            'words': [
+              {'word': '旧词条'},
+            ],
+          }),
+        );
+    final tsv = await File(path.join(scratch.path, 'puredict.tsv'))
+        .writeAsString(
+          '# PureDict TSV 1\nword\tshortcut\tlocale\tfrequency\n旧词条\tjiu\tzh_CN\t10\n',
+        );
+    for (final file in [backup, tsv]) {
+      await expectLater(
+        DictionaryFiles().parse([
+          ImportFile(path.basename(file.path), file.path),
+        ], ImeFormat.unknown),
+        throwsFormatException,
+      );
+    }
   });
 
   final samples = Platform.environment['PUREDICT_UPSTREAM_SAMPLES'];

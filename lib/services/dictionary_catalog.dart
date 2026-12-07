@@ -73,7 +73,6 @@ List<DictionarySource> _parseIndex(
             ...categories.skip(1),
             value['example'] as String? ?? '',
           ].where((part) => part.isNotEmpty).join(' · '),
-          legacyCategory: key,
           updatedAt: value['time'] as String?,
         ),
       );
@@ -228,6 +227,5 @@ final _pyimCategorySources = [
           'https://github.com/libpinyin/libpinyin/releases/tag/$_libpinyinVersion',
       description: 'libpinyin $_libpinyinVersion 原始分类词表，由 Debian Sources 提供。',
       version: _libpinyinVersion,
-      legacyCategory: 'pyim',
     ),
 ];

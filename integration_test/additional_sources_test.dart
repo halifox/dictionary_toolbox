@@ -1,13 +1,13 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:puredict/generated/dictionary_api.g.dart';
-import 'package:puredict/models/dictionary_words.dart';
-import 'package:puredict/services/dictionary_catalog.dart';
-import 'package:puredict/services/dictionary_catalog_extensions.dart';
-import 'package:puredict/services/dictionary_files.dart';
-import 'package:puredict/services/dictionary_storage.dart';
-import 'package:puredict/services/system_dictionary.dart';
+import 'package:dictionary_toolbox/generated/dictionary_api.g.dart';
+import 'package:dictionary_toolbox/models/dictionary_words.dart';
+import 'package:dictionary_toolbox/services/dictionary_catalog.dart';
+import 'package:dictionary_toolbox/services/dictionary_catalog_extensions.dart';
+import 'package:dictionary_toolbox/services/dictionary_files.dart';
+import 'package:dictionary_toolbox/services/dictionary_storage.dart';
+import 'package:dictionary_toolbox/services/system_dictionary.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();

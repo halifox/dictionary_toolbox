@@ -2,12 +2,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:puredict/features/library_page.dart';
-import 'package:puredict/features/preview_page.dart';
-import 'package:puredict/generated/dictionary_api.g.dart';
-import 'package:puredict/models/dictionary_words.dart';
-import 'package:puredict/services/dictionary_storage.dart';
-import 'package:puredict/services/system_dictionary.dart';
+import 'package:dictionary_toolbox/features/library_page.dart';
+import 'package:dictionary_toolbox/features/preview_page.dart';
+import 'package:dictionary_toolbox/generated/dictionary_api.g.dart';
+import 'package:dictionary_toolbox/models/dictionary_words.dart';
+import 'package:dictionary_toolbox/services/dictionary_storage.dart';
+import 'package:dictionary_toolbox/services/system_dictionary.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();

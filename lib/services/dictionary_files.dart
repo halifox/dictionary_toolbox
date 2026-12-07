@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
@@ -12,6 +13,7 @@ import '../generated/dictionary_api.g.dart';
 import '../models/dictionary_source.dart';
 import '../models/dictionary_words.dart';
 import '../models/ime_format.dart';
+import '../models/online_library.dart';
 import '../parsers/parser_factory.dart';
 import '../parsers/text/rime_parser.dart';
 import 'dictionary_exchange.dart';
@@ -83,7 +85,6 @@ class DictionaryFiles {
         locale: source.locale,
         title: source.title,
         sourceId: source.id,
-        legacyCategory: source.legacyCategory,
       );
       if (preview.failures.isNotEmpty) {
         throw FormatException(preview.failures.join('\n'));
@@ -96,6 +97,25 @@ class DictionaryFiles {
   }
 
   Future<void> _download(
+    Uri uri,
+    File target,
+    void Function(int received, int? total) onProgress,
+  ) async {
+    try {
+      await _downloadOnce(uri, target, onProgress);
+    } on Object catch (error) {
+      if (_cancelled ||
+          (error is! HandshakeException &&
+              error is! SocketException &&
+              error is! http.ClientException &&
+              error is! TimeoutException)) {
+        rethrow;
+      }
+      await _downloadOnce(uri, target, onProgress);
+    }
+  }
+
+  Future<void> _downloadOnce(
     Uri uri,
     File target,
     void Function(int received, int? total) onProgress,
@@ -162,10 +182,7 @@ class DictionaryFiles {
     String? locale,
     String? title,
     String? sourceId,
-    String? legacyCategory,
-  }) => Isolate.run(
-    () => _parse(files, fallback, locale, title, sourceId, legacyCategory),
-  );
+  }) => Isolate.run(() => _parse(files, fallback, locale, title, sourceId));
 
   Future<void> clearCache() async {
     final cache = await _cacheDirectory();
@@ -183,7 +200,6 @@ Future<ImportPreview> _parse(
   String? locale,
   String? title,
   String? sourceId,
-  String? legacyCategory,
 ) async {
   final label =
       title ??
@@ -193,7 +209,10 @@ Future<ImportPreview> _parse(
   final failures = <String>[];
   final groups = <String, BackupGroup>{};
   var isBackup = false;
-  final workspace = await Directory.systemTemp.createTemp('puredict-import-');
+  var onlineBackup = const OnlineLibrary();
+  final workspace = await Directory.systemTemp.createTemp(
+    'dictionary-toolbox-import-',
+  );
   try {
     final inputFiles = <(ImportFile, ImeFormat)>[];
     final rimeFolder = Directory(path.join(workspace.path, 'rime'));
@@ -261,8 +280,9 @@ Future<ImportPreview> _parse(
             final content = await File(file.path).readAsString();
             if (file.name.toLowerCase().endsWith('.json')) {
               final backup = exchange.readBackup(content, label);
-              entries.addAll(backup.words);
+              entries.addAll(backup.sourceRows);
               isBackup = true;
+              onlineBackup = onlineBackup.merge(backup.onlineBackup);
               for (final entry in backup.groups.entries) {
                 groups.update(
                   entry.key,
@@ -279,6 +299,11 @@ Future<ImportPreview> _parse(
             final parsed = await RimeParser(locale: locale ?? 'zh_CN')
                 .parseFile(file.path);
             entries.addAll(parsed.entries);
+          case ImeFormat.rimeUserDb:
+            entries.addAll(
+              RimeParser(locale: locale ?? 'zh_CN')
+                  .parseSnapshot(await File(file.path).readAsString()),
+            );
           case ImeFormat.unknown:
             throw const FormatException('请为这个文件选择词库格式。');
           default:
@@ -291,7 +316,7 @@ Future<ImportPreview> _parse(
       }
     }
 
-    if (entries.isEmpty) {
+    if (entries.isEmpty && !onlineBackup.hasSources) {
       throw FormatException(
         failures.isEmpty ? '文件未解析出词条。' : failures.join('\n'),
       );
@@ -299,11 +324,11 @@ Future<ImportPreview> _parse(
     return ImportPreview(
       title: label,
       sourceId: sourceId,
-      legacyCategory: legacyCategory,
       entries: entries,
       groups: groups,
       failures: failures,
       isBackup: isBackup,
+      onlineBackup: onlineBackup,
     );
   } finally {
     await workspace.delete(recursive: true);
@@ -364,6 +389,7 @@ Future<List<TableEntryData>> _readWordFrequency(
 }
 
 ImeFormat _format(String name, ImeFormat fallback) {
+  if (name.toLowerCase().endsWith('.userdb.txt')) return ImeFormat.rimeUserDb;
   final extension = path.extension(name).toLowerCase();
   return switch (extension) {
     '.scel' =>

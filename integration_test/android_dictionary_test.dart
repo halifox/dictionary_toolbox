@@ -3,14 +3,14 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:puredict/generated/dictionary_api.g.dart';
-import 'package:puredict/main.dart' as app;
-import 'package:puredict/models/dictionary_words.dart';
-import 'package:puredict/services/dictionary_catalog.dart';
-import 'package:puredict/services/dictionary_exchange.dart';
-import 'package:puredict/services/dictionary_files.dart';
-import 'package:puredict/services/dictionary_storage.dart';
-import 'package:puredict/services/system_dictionary.dart';
+import 'package:dictionary_toolbox/generated/dictionary_api.g.dart';
+import 'package:dictionary_toolbox/main.dart' as app;
+import 'package:dictionary_toolbox/models/dictionary_words.dart';
+import 'package:dictionary_toolbox/services/dictionary_catalog.dart';
+import 'package:dictionary_toolbox/services/dictionary_exchange.dart';
+import 'package:dictionary_toolbox/services/dictionary_files.dart';
+import 'package:dictionary_toolbox/services/dictionary_storage.dart';
+import 'package:dictionary_toolbox/services/system_dictionary.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -140,7 +140,11 @@ void main() {
         );
         expect(source.version, '2.8.1');
         final system = SystemDictionary(DictionaryApi(), DictionaryStorage());
-        final before = (await system.words()).map((word) => word.id!).toSet();
+        final beforeRows = await system.words();
+        final before = beforeRows.map((word) => word.id!).toSet();
+        final existing = {
+          for (final word in beforeRows) word.normalized().key: word.frequency,
+        };
         final imported = await DictionaryFiles().fetch(
           source,
           (_, _) {},
@@ -159,7 +163,12 @@ void main() {
         final expected = {
           for (final word in imported.words) word.key: word.frequency,
         };
-        final packId = 'verification:${source.id}';
+        final toInsert = {
+          for (final entry in expected.entries)
+            if (!existing.containsKey(entry.key)) entry.key: entry.value,
+        };
+        final packId =
+            'verification:${source.id}:${DateTime.now().microsecondsSinceEpoch}';
         final preview = ImportPreview(
           title: source.title,
           sourceId: packId,
@@ -171,14 +180,16 @@ void main() {
             preview.words,
             (_, _) {},
           );
-          expect(result.inserted, expected.length);
-          expect(result.existing, 0);
+          expect(result.inserted, toInsert.length);
+          expect(result.existing, expected.length - toInsert.length);
+          final after = await system.words();
           final actual = {
-            for (final word in await system.words())
-              if (!before.contains(word.id)) word.key: word.frequency,
+            for (final word in after)
+              if (!before.contains(word.id))
+                word.normalized().key: word.frequency,
           };
-          expect(actual.length, expected.length);
-          final differences = expected.entries
+          expect(actual.length, toInsert.length);
+          final differences = toInsert.entries
               .where((entry) => actual[entry.key] != entry.value)
               .length;
           expect(
@@ -186,11 +197,23 @@ void main() {
             0,
             reason: 'Imported words, shortcuts and frequencies must match.',
           );
+          expect(
+            {
+              for (final word in after)
+                if (before.contains(word.id))
+                  word.normalized().key: word.frequency,
+            },
+            existing,
+            reason: 'Existing words must keep their frequencies.',
+          );
         } finally {
           await system.uninstall({packId});
         }
         expect((await system.words()).map((word) => word.id!).toSet(), before);
-        debugPrint('Verified ${source.category}: ${expected.length} words');
+        debugPrint(
+          'Verified ${source.category}: ${expected.length} words '
+          '(${toInsert.length} inserted, ${expected.length - toInsert.length} retained)',
+        );
       },
     );
   }

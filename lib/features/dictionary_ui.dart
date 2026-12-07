@@ -1,12 +1,20 @@
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../generated/dictionary_api.g.dart';
 import '../models/installed_dictionary.dart';
 import '../models/keyboard_target.dart';
+import '../models/online_library.dart';
 import '../providers/dictionary_providers.dart';
 import '../services/dictionary_exchange.dart';
+import '../services/dictionary_files.dart';
+
+Future<List<ImportFile>> pickDictionaryFiles() async => [
+  for (final file in await FilePicker.pickFiles())
+    if (file.path case final String path) ImportFile(file.name, path),
+];
 
 class DictionaryPage extends StatelessWidget {
   const DictionaryPage({
@@ -274,9 +282,9 @@ Future<bool> requireIme(BuildContext context, WidgetRef ref) async {
     context: context,
     builder: (context) => AlertDialog(
       icon: const Icon(Icons.keyboard_rounded),
-      title: const Text('启用 PureDict'),
+      title: const Text('启用词库工具箱'),
       content: const Text(
-        '在 Android 的屏幕键盘设置中启用 PureDict，系统词典才能读写。启用后返回即可，日常输入可以继续使用原来的键盘。',
+        '在 Android 的屏幕键盘设置中启用词库工具箱，系统词典才能读写。启用后返回即可，日常输入可以继续使用原来的键盘。',
       ),
       actions: [
         TextButton(
@@ -319,6 +327,8 @@ Future<void> exportWords(
   List<InstalledDictionary> groups = const [],
   bool backupOnly = false,
   KeyboardTarget? target,
+  List<TableEntryData>? sourceRows,
+  OnlineLibrary online = const OnlineLibrary(),
 }) async {
   final format = backupOnly
       ? ExportFormat.backup
@@ -335,9 +345,10 @@ Future<void> exportWords(
                         title: Text(format.label),
                         subtitle: Text(switch (format) {
                           ExportFormat.backup => '保留词条、快捷码、语言和词频',
-                          ExportFormat.tsv => '制表符文本，可再次导入 PureDict',
+                          ExportFormat.tsv => '制表符文本，可再次导入词库工具箱',
                           ExportFormat.gboard => '在 Gboard 的个人词典中导入 ZIP',
                           ExportFormat.rime => '保留词条、编码和词频',
+                          ExportFormat.fcitx => '三列全拼码表，供 Fcitx5 导入',
                         }),
                         onTap: () => Navigator.pop(context, format),
                       ),
@@ -346,36 +357,118 @@ Future<void> exportWords(
               ),
             );
   if (format == null || !context.mounted) return;
+  final originals = sourceRows ?? originalRowsForExport(words, groups);
   var rows = words;
-  if (target == KeyboardTarget.rime) {
-    rows = words
-        .where((word) => word.shortcut?.trim().isNotEmpty == true)
-        .toList();
-    final missing = words.length - rows.length;
-    if (rows.isEmpty) {
-      showMessage(context, '选中的词条没有可用于 Rime 的编码。');
-      return;
-    }
-    if (missing > 0 &&
-        !await confirmAction(
-          context,
-          '存在无编码词条',
-          '导出 ${rows.length} 条带编码词条，跳过 $missing 条无编码词条。',
-        )) {
-      return;
-    }
-    if (!context.mounted) return;
+  var preserveOriginal = false;
+  if (format == ExportFormat.backup) rows = originals;
+  if (format == ExportFormat.rime ||
+      format == ExportFormat.fcitx ||
+      format == ExportFormat.gboard) {
+    final result = await showDialog<(List<TableEntryData>, bool)>(
+      context: context,
+      builder: (_) =>
+          _ExportReview(format: format, words: words, sourceRows: originals),
+    );
+    if (result == null || !context.mounted) return;
+    (rows, preserveOriginal) = result;
   }
   await runAction(context, () async {
     final result = await FilePicker.saveFile(
       fileName: format == ExportFormat.rime
-          ? 'puredict.dict.yaml'
-          : 'PureDict-${DateTime.now().millisecondsSinceEpoch}.${format.extension}',
+          ? 'dictionary_toolbox.dict.yaml'
+          : 'DictionaryToolbox-${DateTime.now().millisecondsSinceEpoch}.${format.extension}',
       mimeType: format.mimeType,
-      bytes: DictionaryExchange().encode(rows, format, groups: groups),
+      bytes: DictionaryExchange().encode(
+        rows,
+        format,
+        groups: groups,
+        preserveOriginal: preserveOriginal,
+        online: online,
+      ),
     );
     if (result != null && context.mounted) {
       showMessage(context, '已导出 ${rows.length} 条词条 · ${format.label}');
     }
   });
+}
+
+class _ExportReview extends HookWidget {
+  const _ExportReview({
+    required this.format,
+    required this.words,
+    required this.sourceRows,
+  });
+
+  final ExportFormat format;
+  final List<TableEntryData> words;
+  final List<TableEntryData> sourceRows;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasOriginal =
+        format == ExportFormat.rime &&
+        sourceRows.any(
+          (word) => word.originalCode != null || word.originalWeight != null,
+        );
+    final preserve = useState(hasOriginal);
+    final selected = preserve.value ? sourceRows : words;
+    final rows = useMemoized(
+      () => switch (format) {
+        ExportFormat.rime =>
+          selected
+              .where(
+                (row) =>
+                    (preserve.value
+                        ? row.originalCode ?? row.shortcut
+                        : row.shortcut) !=
+                    null,
+              )
+              .toList(),
+        ExportFormat.fcitx =>
+          selected
+              .where((row) => DictionaryExchange.fcitxCode(row) != null)
+              .toList(),
+        _ => selected,
+      },
+      [selected, format, preserve.value],
+    );
+    return AlertDialog(
+      title: Text('导出检查 · ${format.label}'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '可导出 ${rows.length} 条 · 跳过 ${selected.length - rows.length} 条',
+            ),
+            if (format == ExportFormat.fcitx)
+              const Text('跳过无全拼编码或包含空白的词条。权重按 libime 默认值 0 写入。'),
+            if (format == ExportFormat.gboard)
+              const Text('保留词语、快捷码和语言。Gboard ZIP 不包含词频。'),
+            if (format == ExportFormat.rime) const Text('跳过无编码词条。'),
+            if (hasOriginal)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('保留原始编码和权重'),
+                value: preserve.value,
+                onChanged: (value) => preserve.value = value,
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: rows.isEmpty
+              ? null
+              : () => Navigator.pop(context, (rows, preserve.value)),
+          child: const Text('保存文件'),
+        ),
+      ],
+    );
+  }
 }

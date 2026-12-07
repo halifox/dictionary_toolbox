@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "com.halifox.puredict"
+    namespace = "com.halifox.dictionarytoolbox"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -15,21 +15,26 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.halifox.puredict"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
+        applicationId = "com.halifox.dictionarytoolbox"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        create("release") {
+            val keystore = providers.environmentVariable("TOOLBOX_ANDROID_KEYSTORE")
+            storeFile = file(keystore.getOrElse("missing-release-keystore.p12"))
+            storePassword = providers.environmentVariable("TOOLBOX_ANDROID_STORE_PASSWORD").orNull
+            keyAlias = providers.environmentVariable("TOOLBOX_ANDROID_KEY_ALIAS").orNull
+            keyPassword = providers.environmentVariable("TOOLBOX_ANDROID_KEY_PASSWORD").orNull
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 }

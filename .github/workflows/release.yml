@@ -1,0 +1,146 @@
+name: Release Android APK
+
+on:
+  push:
+    branches: [master]
+    paths: [pubspec.yaml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dictionary-toolbox-android-release
+  cancel-in-progress: false
+
+jobs:
+  source:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      build_number: ${{ steps.version.outputs.build_number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Resolve version and check for an existing release
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^version: \([^+]*\).*/\1/p' pubspec.yaml)
+          [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ "${version%%.*}" -ge 4 ]]
+          releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')
+          if git show-ref --verify --quiet "refs/tags/$version"; then
+            if grep -Fxq "$version" <<< "$releases"; then
+              draft=$(gh release view "$version" --json isDraft --jq .isDraft)
+              if [[ "$draft" == false ]]; then
+                echo "$version is already published"
+                exit 0
+              fi
+            fi
+            test "$(git rev-parse "refs/tags/$version^{commit}")" = "$GITHUB_SHA"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "build_number=$(git rev-list --count --first-parent HEAD)" >> "$GITHUB_OUTPUT"
+
+  checks:
+    needs: source
+    if: needs.source.outputs.version != ''
+    uses: ./.github/workflows/checks.yml
+
+  build:
+    needs: [source, checks]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.source.outputs.version }}
+      BUILD_NUMBER: ${{ needs.source.outputs.build_number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v6
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+          cache: true
+      - name: Install Android SDK packages
+        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+      - run: flutter pub get --enforce-lockfile
+      - name: Build signed APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.TOOLBOX_ANDROID_KEYSTORE_BASE64 }}
+          TOOLBOX_ANDROID_STORE_PASSWORD: ${{ secrets.TOOLBOX_ANDROID_STORE_PASSWORD }}
+          TOOLBOX_ANDROID_KEY_ALIAS: ${{ secrets.TOOLBOX_ANDROID_KEY_ALIAS }}
+          TOOLBOX_ANDROID_KEY_PASSWORD: ${{ secrets.TOOLBOX_ANDROID_KEY_PASSWORD }}
+        run: |
+          : "${KEYSTORE_BASE64:?Missing TOOLBOX_ANDROID_KEYSTORE_BASE64}"
+          : "${TOOLBOX_ANDROID_STORE_PASSWORD:?Missing TOOLBOX_ANDROID_STORE_PASSWORD}"
+          : "${TOOLBOX_ANDROID_KEY_ALIAS:?Missing TOOLBOX_ANDROID_KEY_ALIAS}"
+          : "${TOOLBOX_ANDROID_KEY_PASSWORD:?Missing TOOLBOX_ANDROID_KEY_PASSWORD}"
+          umask 077
+          export TOOLBOX_ANDROID_KEYSTORE="$RUNNER_TEMP/dictionary-toolbox-release.p12"
+          trap 'rm -f "$TOOLBOX_ANDROID_KEYSTORE"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$TOOLBOX_ANDROID_KEYSTORE"
+          flutter build apk --release --build-name="$VERSION" --build-number="$BUILD_NUMBER"
+          git diff --exit-code -- pubspec.lock
+      - name: Verify package, version and signing certificate
+        env:
+          CERT_SHA256: ${{ vars.TOOLBOX_ANDROID_CERT_SHA256 }}
+        run: |
+          [[ "$CERT_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          sdk_tools="$ANDROID_HOME/build-tools/36.0.0"
+          apk=build/app/outputs/flutter-apk/app-release.apk
+          package=$("$sdk_tools/aapt" dump badging "$apk" | sed -n '/^package: /p')
+          [[ "$package" == "package: name='com.halifox.dictionarytoolbox' versionCode='$BUILD_NUMBER' versionName='$VERSION'"* ]]
+          cert=$("$sdk_tools/apksigner" verify --print-certs "$apk")
+          printf '%s\n' "$cert"
+          grep -Fxq "Signer #1 certificate SHA-256 digest: $CERT_SHA256" <<< "$cert"
+          mkdir -p dist
+          cp "$apk" "dist/Dictionary-Toolbox-$VERSION.apk"
+          cd dist
+          sha256sum "Dictionary-Toolbox-$VERSION.apk" > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dictionary-toolbox-android
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: [source, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.source.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dictionary-toolbox-android
+          path: dist
+      - name: Verify artifacts and publish the release
+        run: |
+          cd dist
+          sha256sum --check SHA256SUMS
+          if release=$(gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json isDraft,targetCommitish); then
+            [[ "$(jq -r .isDraft <<< "$release")" == true ]]
+            [[ "$(jq -r .targetCommitish <<< "$release")" == "$GITHUB_SHA" ]]
+          else
+            gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "Dictionary Toolbox $VERSION" --generate-notes --draft
+          fi
+          gh release upload "$VERSION" --repo "$GITHUB_REPOSITORY" --clobber \
+            "Dictionary-Toolbox-$VERSION.apk" SHA256SUMS
+          verified=$(mktemp -d)
+          gh release download "$VERSION" --repo "$GITHUB_REPOSITORY" --dir "$verified"
+          (cd "$verified" && sha256sum --check SHA256SUMS)
+          gh release edit "$VERSION" --repo "$GITHUB_REPOSITORY" --draft=false --latest

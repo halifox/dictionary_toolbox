@@ -6,14 +6,20 @@ import '../models/dictionary_words.dart';
 import '../models/ime_format.dart';
 import '../models/installed_dictionary.dart';
 import '../services/dictionary_catalog.dart';
+import '../services/dictionary_drafts.dart';
 import '../services/dictionary_files.dart';
 import '../services/dictionary_storage.dart';
 import '../services/dictionary_updates.dart';
+import '../services/online_library.dart';
 import '../services/system_dictionary.dart';
 
 final dictionaryApiProvider = Provider((ref) => DictionaryApi());
 final dictionaryStorageProvider = Provider((ref) => DictionaryStorage());
 final dictionaryFilesProvider = Provider((ref) => DictionaryFiles());
+final dictionaryDraftsProvider = Provider((ref) => DictionaryDrafts());
+final draftsProvider = FutureProvider(
+  (ref) => ref.watch(dictionaryDraftsProvider).list(),
+);
 final systemDictionaryProvider = Provider(
   (ref) => SystemDictionary(
     ref.watch(dictionaryApiProvider),
@@ -28,6 +34,54 @@ final dictionaryUpdaterProvider = Provider(
 final catalogProvider = FutureProvider<List<DictionarySource>>(
   (ref) => DictionaryCatalog().load(),
 );
+final onlineLibraryStoreProvider = Provider((ref) => OnlineLibraryStore());
+final onlineLibraryProvider =
+    AsyncNotifierProvider<OnlineLibraryController, OnlineLibrary>(
+      OnlineLibraryController.new,
+    );
+
+class OnlineLibraryController extends AsyncNotifier<OnlineLibrary> {
+  @override
+  Future<OnlineLibrary> build() => ref.read(onlineLibraryStoreProvider).read();
+
+  Future<void> _change(OnlineLibrary Function(OnlineLibrary) change) async {
+    final value = await ref.read(onlineLibraryStoreProvider).update(change);
+    if (ref.mounted) state = AsyncData(value);
+  }
+
+  Future<void> toggleFavorite(String id) => _change((library) {
+    final favorites = {...library.favorites};
+    if (!favorites.remove(id)) favorites.add(id);
+    return library.copyWith(favorites: favorites);
+  });
+
+  Future<void> subscribe(DictionarySource source) => _change(
+    (library) => library.copyWith(
+      subscriptions: [
+        ...library.subscriptions.where((entry) => entry.id != source.id),
+        source,
+      ],
+    ),
+  );
+
+  Future<void> unsubscribe(String id) => _change(
+    (library) => library.copyWith(
+      subscriptions: library.subscriptions
+          .where((entry) => entry.id != id)
+          .toList(),
+      favorites: {...library.favorites}..remove(id),
+      checks: {...library.checks}..remove(id),
+    ),
+  );
+
+  Future<void> record(String id, SourceCheck check) => _change(
+    (library) => library.copyWith(checks: {...library.checks, id: check}),
+  );
+
+  Future<void> restore(OnlineLibrary backup) =>
+      _change((library) => library.merge(backup));
+}
+
 final imeStatusProvider = FutureProvider<bool>(
   (ref) => ref.watch(dictionaryApiProvider).checkImeStatus(),
 );
@@ -57,17 +111,91 @@ class DictionaryTaskController extends Notifier<DictionaryTask?> {
   Future<ImportPreview> download(
     DictionarySource source, {
     bool refresh = false,
-  }) => _run(
-    '准备下载',
-    () => ref.read(dictionaryFilesProvider).fetch(source, (message, fraction) {
-      state = DictionaryTask(
+  }) => _run('准备下载', () async {
+    try {
+      final preview = await ref.read(dictionaryFilesProvider).fetch(source, (
         message,
-        fraction: fraction,
-        canCancel: message.startsWith('下载'),
+        fraction,
+      ) {
+        state = DictionaryTask(
+          message,
+          fraction: fraction,
+          canCancel: message.startsWith('下载'),
+        );
+      }, refresh: refresh);
+      await ref
+          .read(onlineLibraryProvider.notifier)
+          .record(
+            source.id,
+            SourceCheck(
+              SourceStatus.available,
+              DateTime.now(),
+              '${preview.words.length} 条有效词条',
+            ),
+          );
+      return preview;
+    } on Object catch (error) {
+      if (!error.toString().contains('已取消')) {
+        await ref
+            .read(onlineLibraryProvider.notifier)
+            .record(
+              source.id,
+              SourceCheck(
+                SourceStatus.failed,
+                DateTime.now(),
+                error.toString(),
+              ),
+            );
+      }
+      rethrow;
+    }
+  }, canCancel: true);
+
+  Future<void> checkSources(
+    List<DictionarySource> sources,
+  ) => _run('正在检查在线词库', () async {
+    final groups = await ref.read(installedDictionariesProvider.future);
+    final permission = await ref.read(imeStatusProvider.future);
+    for (final (index, source) in sources.indexed) {
+      state = DictionaryTask(
+        '检查 ${index + 1}/${sources.length} · ${source.title}',
       );
-    }, refresh: refresh),
-    canCancel: true,
-  );
+      SourceCheck check;
+      try {
+        final preview = await ref
+            .read(dictionaryFilesProvider)
+            .fetch(source, (_, _) {}, refresh: true);
+        if (permission && groups.any((group) => group.matchesSource(source))) {
+          final plan = await ref
+              .read(dictionaryUpdaterProvider)
+              .review(preview);
+          final hasChanges =
+              plan.additions.isNotEmpty ||
+              plan.edits.isNotEmpty ||
+              plan.removals.isNotEmpty;
+          check = SourceCheck(
+            hasChanges ? SourceStatus.changed : SourceStatus.current,
+            DateTime.now(),
+            '新增 ${plan.additions.length} · 修改 ${plan.edits.length} · 移除 ${plan.removals.length}'
+            '${plan.protectedCount == 0 ? '' : ' · 保护 ${plan.protectedCount}'}',
+          );
+        } else {
+          check = SourceCheck(
+            SourceStatus.available,
+            DateTime.now(),
+            '${preview.words.length} 条有效词条',
+          );
+        }
+      } on Object catch (error) {
+        check = SourceCheck(
+          SourceStatus.failed,
+          DateTime.now(),
+          error.toString(),
+        );
+      }
+      await ref.read(onlineLibraryProvider.notifier).record(source.id, check);
+    }
+  });
 
   void cancelDownload() => ref.read(dictionaryFilesProvider).cancelDownload();
 

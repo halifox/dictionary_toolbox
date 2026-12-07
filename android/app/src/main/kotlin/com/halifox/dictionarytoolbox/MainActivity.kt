@@ -1,4 +1,4 @@
-package com.halifox.puredict
+package com.halifox.dictionarytoolbox
 
 import android.content.ComponentName
 import android.content.ContentProviderOperation
@@ -6,6 +6,7 @@ import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
 import android.provider.Settings
 import android.provider.UserDictionary
 import android.view.inputmethod.InputMethodManager
@@ -13,10 +14,22 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 
 class MainActivity : FlutterActivity(), DictionaryApi {
+    private val incoming = IncomingDictionaryShare(this)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) incoming.accept(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        incoming.accept(intent)
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         DictionaryApi.setUp(flutterEngine.dartExecutor.binaryMessenger, this)
+        incoming.attach(flutterEngine.dartExecutor.binaryMessenger)
     }
 
     override fun checkImeStatus(): Boolean {

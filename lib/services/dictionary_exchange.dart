@@ -6,12 +6,14 @@ import 'package:archive/archive.dart';
 import '../generated/dictionary_api.g.dart';
 import '../models/dictionary_words.dart';
 import '../models/installed_dictionary.dart';
+import '../models/online_library.dart';
 
 enum ExportFormat {
-  backup('PureDict 备份', 'json', 'application/json'),
+  backup('词库工具箱备份', 'json', 'application/json'),
   tsv('通用 TSV', 'tsv', 'text/tab-separated-values'),
   gboard('Gboard 个人词典', 'zip', 'application/zip'),
-  rime('Rime 词表', 'dict.yaml', 'text/yaml');
+  rime('Rime 词表', 'dict.yaml', 'text/yaml'),
+  fcitx('Fcitx5 拼音词库', 'txt', 'text/plain');
 
   const ExportFormat(this.label, this.extension, this.mimeType);
 
@@ -21,18 +23,23 @@ enum ExportFormat {
 }
 
 class DictionaryExchange {
-  static const tsvHeader = '# PureDict TSV 1';
+  static const tsvHeader = '# Dictionary Toolbox TSV 1';
+  static const _backupFormat = 'dictionary-toolbox-backup';
+  static const _backupVersion = 1;
 
   Uint8List encode(
     List<TableEntryData> words,
     ExportFormat format, {
     List<InstalledDictionary> groups = const [],
+    bool preserveOriginal = false,
+    OnlineLibrary online = const OnlineLibrary(),
   }) {
     final content = switch (format) {
-      ExportFormat.backup => _backup(words, groups),
+      ExportFormat.backup => _backup(words, groups, online),
       ExportFormat.tsv => _tsv(words),
       ExportFormat.gboard => _gboard(words),
-      ExportFormat.rime => _rime(words),
+      ExportFormat.rime => _rime(words, preserveOriginal),
+      ExportFormat.fcitx => _fcitx(words),
     };
     final bytes = Uint8List.fromList(utf8.encode(content));
     if (format != ExportFormat.gboard) return bytes;
@@ -41,14 +48,20 @@ class DictionaryExchange {
     return Uint8List.fromList(ZipEncoder().encode(archive)!);
   }
 
-  String _backup(List<TableEntryData> words, List<InstalledDictionary> groups) {
+  String _backup(
+    List<TableEntryData> words,
+    List<InstalledDictionary> groups,
+    OnlineLibrary online,
+  ) {
     final indexById = {
       for (var index = 0; index < words.length; index++)
         if (words[index].id case final int id) id: index,
     };
     return jsonEncode({
-      'format': 'puredict-backup',
-      'version': 1,
+      'format': _backupFormat,
+      'version': _backupVersion,
+      if (online.hasSources)
+        'onlineSources': online.toJson(includeChecks: false),
       'words': [
         for (final entry in words)
           {
@@ -56,6 +69,9 @@ class DictionaryExchange {
             'shortcut': entry.shortcut,
             'locale': entry.locale,
             'frequency': entry.frequency,
+            if (entry.originalCode != null) 'originalCode': entry.originalCode,
+            if (entry.originalWeight != null)
+              'originalWeight': entry.originalWeight,
           },
       ],
       'groups': [
@@ -98,9 +114,9 @@ class DictionaryExchange {
       ].map(_singleLine).join('\t'),
   ].join('\n');
 
-  String _rime(List<TableEntryData> words) => [
+  String _rime(List<TableEntryData> words, bool preserveOriginal) => [
     '---',
-    'name: puredict',
+    'name: dictionary_toolbox',
     'version: "1"',
     'sort: by_weight',
     'columns: [text, code, weight]',
@@ -108,10 +124,35 @@ class DictionaryExchange {
     for (final entry in words)
       [
         entry.word,
-        entry.shortcut?.replaceAll("'", ' ') ?? '',
-        (entry.frequency ?? 128).toString(),
+        (preserveOriginal ? entry.originalCode : null) ??
+            entry.shortcut?.replaceAll("'", ' ') ??
+            '',
+        (preserveOriginal ? entry.originalWeight : null) ??
+            (entry.frequency ?? 128).toString(),
       ].map(_singleLine).join('\t'),
   ].join('\n');
+
+  static final _pinyin = RegExp(
+    r'^(?:(?:zh|ch|sh|[bpmfdtnlgkhjqxrzcswy])?'
+    r'(?:a|ai|an|ang|ao|e|ei|en|eng|er|o|ou|ong|i|ia|ian|iang|iao|ie|in|ing|iong|iu|'
+    r'u|ua|uai|uan|uang|ue|ui|un|uo|ueng|v|ve|van|vn)|m|n|ng|hm|hng)$',
+  );
+
+  static String? fcitxCode(TableEntryData entry) {
+    final code = entry.shortcut?.toLowerCase().replaceAll('ü', 'v');
+    if (code == null || entry.word.contains(RegExp(r'\s'))) return null;
+    return code.split("'").every(_pinyin.hasMatch) ? code : null;
+  }
+
+  String _fcitx(List<TableEntryData> words) {
+    final rows = <String>[];
+    for (final entry in words) {
+      final code = fcitxCode(entry);
+      if (code == null) throw const FormatException('Fcitx5 拼音词库需要全拼编码。');
+      rows.add('${entry.word} $code 0');
+    }
+    return '${rows.join('\n')}\n';
+  }
 
   String _singleLine(String value) =>
       value.replaceAll(RegExp(r'[\t\r\n]'), ' ');
@@ -135,10 +176,10 @@ class DictionaryExchange {
   ImportPreview readBackup(String content, String title) {
     final json = jsonDecode(content);
     if (json is! Map<String, dynamic> ||
-        json['format'] != 'puredict-backup' ||
-        json['version'] != 1 ||
+        json['format'] != _backupFormat ||
+        json['version'] != _backupVersion ||
         json['words'] is! List) {
-      throw const FormatException('文件不是支持的 PureDict 备份。');
+      throw const FormatException('请选择词库工具箱 4.x 创建的备份。');
     }
     final rows = <TableEntryData>[];
     for (final value in json['words'] as List) {
@@ -146,6 +187,9 @@ class DictionaryExchange {
           value['word'] is! String ||
           (value['shortcut'] != null && value['shortcut'] is! String) ||
           (value['locale'] != null && value['locale'] is! String) ||
+          (value['originalCode'] != null && value['originalCode'] is! String) ||
+          (value['originalWeight'] != null &&
+              value['originalWeight'] is! String) ||
           (value['frequency'] != null && value['frequency'] is! int)) {
         throw const FormatException('备份中有无法读取的词条。');
       }
@@ -155,6 +199,8 @@ class DictionaryExchange {
           shortcut: value['shortcut'] as String?,
           locale: value['locale'] as String?,
           frequency: value['frequency'] as int?,
+          originalCode: value['originalCode'] as String?,
+          originalWeight: value['originalWeight'] as String?,
         ),
       );
     }
@@ -191,13 +237,18 @@ class DictionaryExchange {
       entries: rows,
       groups: groups,
       isBackup: true,
+      onlineBackup: json['onlineSources'] == null
+          ? const OnlineLibrary()
+          : OnlineLibrary.fromJson(
+              json['onlineSources'] as Map<String, dynamic>,
+            ),
     );
   }
 
   List<TableEntryData> readTsv(String content) {
     final lines = const LineSplitter().convert(content);
     if (lines.firstOrNull != tsvHeader) {
-      throw const FormatException('文件不是 PureDict TSV，请为普通文本选择其词库格式。');
+      throw const FormatException('请选择词库工具箱导出的 TSV，普通文本可使用表格列映射。');
     }
     return [
       for (final (index, line) in lines.skip(2).indexed)

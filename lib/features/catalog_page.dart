@@ -5,7 +5,9 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../models/dictionary_source.dart';
 import '../providers/dictionary_providers.dart';
+import '../models/online_library.dart';
 import 'dictionary_ui.dart';
+import 'import_page.dart';
 import 'preview_page.dart';
 
 class CatalogPage extends HookConsumerWidget {
@@ -17,6 +19,10 @@ class CatalogPage extends HookConsumerWidget {
     final query = useState('');
     final publisher = useState('全部来源');
     final category = useState<String?>(null);
+    final scheme = useState<InputScheme?>(null);
+    final favoritesOnly = useState(false);
+    final online =
+        ref.watch(onlineLibraryProvider).value ?? const OnlineLibrary();
     return catalog.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (error, _) => PageNotice(
@@ -28,7 +34,8 @@ class CatalogPage extends HookConsumerWidget {
           child: const Text('重试'),
         ),
       ),
-      data: (sources) {
+      data: (builtIn) {
+        final sources = [...builtIn, ...online.subscriptions];
         final publishers = [
           '全部来源',
           ...sources.map((source) => source.publisher).toSet(),
@@ -52,6 +59,13 @@ class CatalogPage extends HookConsumerWidget {
                 return false;
               }
               if (category.value != null && source.category != category.value) {
+                return false;
+              }
+              if (scheme.value != null && source.inputScheme != scheme.value) {
+                return false;
+              }
+              if (favoritesOnly.value &&
+                  !online.favorites.contains(source.id)) {
                 return false;
               }
               return term.isEmpty ||
@@ -85,6 +99,44 @@ class CatalogPage extends HookConsumerWidget {
                       EdgeInsets.symmetric(horizontal: 16),
                     ),
                     onChanged: (value) => query.value = value,
+                  ),
+                  Wrap(
+                    spacing: 6,
+                    children: [
+                      FilterChip(
+                        label: const Text('收藏'),
+                        selected: favoritesOnly.value,
+                        onSelected: (selected) =>
+                            favoritesOnly.value = selected,
+                      ),
+                      PopupMenuButton<InputScheme>(
+                        tooltip: '按输入方案筛选',
+                        onSelected: (selected) => scheme.value = selected,
+                        itemBuilder: (_) => [
+                          for (final value in InputScheme.values)
+                            PopupMenuItem(
+                              value: value,
+                              child: Text(value.label),
+                            ),
+                        ],
+                        child: Chip(label: Text(scheme.value?.label ?? '输入方案')),
+                      ),
+                      if (scheme.value != null)
+                        ActionChip(
+                          label: const Text('清除方案'),
+                          onPressed: () => scheme.value = null,
+                        ),
+                      ActionChip(
+                        avatar: const Icon(Icons.add, size: 17),
+                        label: const Text('添加订阅'),
+                        onPressed: () => Navigator.of(context).push<void>(
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                const LinkImportPage(subscribe: true),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 10),
                   SingleChildScrollView(
@@ -205,17 +257,62 @@ class SourceDetailPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final online =
+        ref.watch(onlineLibraryProvider).value ?? const OnlineLibrary();
+    final source =
+        online.subscriptions
+            .where((entry) => entry.id == this.source.id)
+            .firstOrNull ??
+        this.source;
     final groups = ref.watch(installedDictionariesProvider).value ?? [];
-    final installed = groups.any(
-      (group) =>
-          group.id == source.id ||
-          (group.legacyCategory == source.legacyCategory &&
-              group.name == source.title &&
-              group.id.startsWith('legacy:')),
-    );
+    final installed = groups.any((group) => group.matchesSource(source));
     final busy = ref.watch(dictionaryTaskProvider) != null;
+    final favorite = online.favorites.contains(source.id);
+    final saved = online.subscriptions.any((entry) => entry.id == source.id);
+    final check = online.checks[source.id];
     return DictionaryPage(
       title: '词库详情',
+      actions: [
+        IconButton(
+          tooltip: favorite ? '取消收藏' : '收藏词库',
+          icon: Icon(
+            favorite ? Icons.star_rounded : Icons.star_outline_rounded,
+          ),
+          onPressed: () => runAction(
+            context,
+            () => ref
+                .read(onlineLibraryProvider.notifier)
+                .toggleFavorite(source.id),
+          ),
+        ),
+        if (saved)
+          PopupMenuButton<String>(
+            tooltip: '管理订阅',
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'edit', child: Text('编辑订阅')),
+              PopupMenuItem(value: 'remove', child: Text('取消订阅')),
+            ],
+            onSelected: (value) => runAction(context, () async {
+              if (value == 'edit') {
+                await Navigator.of(context).push<void>(
+                  MaterialPageRoute(
+                    builder: (_) => LinkImportPage(oldSource: source),
+                  ),
+                );
+              } else if (await confirmAction(
+                    context,
+                    '取消订阅',
+                    '取消后将从订阅列表移除此来源。',
+                  ) &&
+                  context.mounted) {
+                await ref
+                    .read(onlineLibraryProvider.notifier)
+                    .unsubscribe(source.id);
+                if (context.mounted) Navigator.pop(context);
+              }
+            }),
+          ),
+      ],
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -233,6 +330,19 @@ class SourceDetailPage extends ConsumerWidget {
                   title: const Text('语言'),
                   trailing: Text(localeLabel(source.locale)),
                 ),
+                ListTile(
+                  leading: const Icon(Icons.keyboard_alt_outlined),
+                  title: const Text('输入方案'),
+                  trailing: Text(source.inputScheme.label),
+                ),
+                if (check != null)
+                  ListTile(
+                    leading: const Icon(Icons.fact_check_outlined),
+                    title: Text(check.status.label),
+                    subtitle: Text(
+                      '${formatCheckTime(context, check.time)} · ${check.detail}',
+                    ),
+                  ),
                 if (source.updatedAt case final String updatedAt
                     when updatedAt.isNotEmpty)
                   ListTile(
@@ -295,4 +405,10 @@ class SourceDetailPage extends ConsumerWidget {
       ),
     );
   }
+}
+
+String formatCheckTime(BuildContext context, DateTime time) {
+  final localizations = MaterialLocalizations.of(context);
+  final local = time.toLocal();
+  return '${localizations.formatShortDate(local)} ${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(local))}';
 }

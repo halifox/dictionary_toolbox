@@ -19,6 +19,7 @@ enum ImeFormat {
   qqText,
   baiduText,
   rime,
+  rimeUserDb,
   pyimTable,
   googlePinyin,
   libpinyin,
@@ -70,6 +71,12 @@ class ImeFormatInfo {
   });
 
   static const List<ImeFormatInfo> allFormats = [
+    ImeFormatInfo(
+      format: ImeFormat.rimeUserDb,
+      displayName: 'Rime 用户词库快照',
+      extensions: ['.userdb.txt'],
+      icon: Icons.history_rounded,
+    ),
     // PC端输入法
     ImeFormatInfo(
       format: ImeFormat.sougouText,

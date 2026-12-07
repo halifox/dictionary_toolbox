@@ -12,7 +12,7 @@ class SystemDictionary {
 
   Future<List<TableEntryData>> words() async {
     if (!await api.checkImeStatus()) {
-      throw StateError('请先在 Android 输入法设置中启用 PureDict。');
+      throw StateError('请先在 Android 输入法设置中启用词库工具箱。');
     }
     return api.queryWords();
   }
@@ -80,22 +80,32 @@ class SystemDictionary {
                     id,
               }.toList(),
               installedAt: stamp,
-              legacyCategory: previous?.legacyCategory,
-              sourceWords: previous?.sourceWords ?? const {},
+              sourceWords: {
+                ...?previous?.sourceWords,
+                for (final key in group.value.words)
+                  if (insertedByKey[key] case final int id
+                      when ids.contains(id))
+                    if (unique[key] case final TableEntryData row
+                        when row.originalCode != null ||
+                            row.originalWeight != null)
+                      id: dictionaryWordWithId(row, id),
+              },
+              sourceAlternatives: [
+                ...?previous?.sourceAlternatives,
+                ...preview.alternatives({
+                  for (final key in group.value.words)
+                    if (insertedByKey[key] case final int id
+                        when ids.contains(id))
+                      key: id,
+                }),
+              ],
               rollback: previous?.rollback,
             ),
           );
         }
       } else {
         final previous = records
-            .where(
-              (record) =>
-                  record.id == preview.sourceId ||
-                  (preview.legacyCategory != null &&
-                      record.id.startsWith('legacy:') &&
-                      record.legacyCategory == preview.legacyCategory &&
-                      record.name == preview.title),
-            )
+            .where((record) => record.id == preview.sourceId)
             .firstOrNull;
         if (previous != null) updated.remove(previous);
         updated.add(
@@ -111,19 +121,26 @@ class SystemDictionary {
               ...inserted,
             }.toList(),
             installedAt: stamp,
-            legacyCategory: preview.legacyCategory,
             sourceWords: {
               for (final entry
                   in previous?.sourceWords.entries ??
                       const <MapEntry<int, TableEntryData>>[])
                 if (presentIds.contains(entry.key)) entry.key: entry.value,
-              if (preview.sourceId != null)
-                for (final entry in insertedByKey.entries)
+              for (final entry in insertedByKey.entries)
+                if (preview.sourceId != null ||
+                    unique[entry.key]!.originalCode != null ||
+                    unique[entry.key]!.originalWeight != null)
                   entry.value: dictionaryWordWithId(
                     unique[entry.key]!,
                     entry.value,
                   ),
             },
+            sourceAlternatives: [
+              ...?previous?.sourceAlternatives.where(
+                (row) => presentIds.contains(row.id),
+              ),
+              ...preview.alternatives(insertedByKey),
+            ],
             rollback: previous?.rollback,
           ),
         );
@@ -211,7 +228,7 @@ class SystemDictionary {
 
   Future<void> _checkPermission() async {
     if (!await api.checkImeStatus()) {
-      throw StateError('请先在 Android 输入法设置中启用 PureDict。');
+      throw StateError('请先在 Android 输入法设置中启用词库工具箱。');
     }
   }
 

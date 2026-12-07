@@ -2,7 +2,7 @@
 // See also: https://pub.dev/packages/pigeon
 @file:Suppress("UNCHECKED_CAST", "ArrayInDataClass")
 
-package com.halifox.puredict
+package com.halifox.dictionarytoolbox
 
 import android.util.Log
 import io.flutter.plugin.common.BasicMessageChannel
@@ -199,7 +199,9 @@ data class TableEntryData (
   val frequency: Long? = null,
   val locale: String? = null,
   val shortcut: String? = null,
-  val appId: Long? = null
+  val appId: Long? = null,
+  val originalCode: String? = null,
+  val originalWeight: String? = null
 )
  {
   companion object {
@@ -210,7 +212,9 @@ data class TableEntryData (
       val locale = pigeonVar_list[3] as String?
       val shortcut = pigeonVar_list[4] as String?
       val appId = pigeonVar_list[5] as Long?
-      return TableEntryData(id, word, frequency, locale, shortcut, appId)
+      val originalCode = pigeonVar_list[6] as String?
+      val originalWeight = pigeonVar_list[7] as String?
+      return TableEntryData(id, word, frequency, locale, shortcut, appId, originalCode, originalWeight)
     }
   }
   fun toList(): List<Any?> {
@@ -221,6 +225,8 @@ data class TableEntryData (
       locale,
       shortcut,
       appId,
+      originalCode,
+      originalWeight,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -231,7 +237,7 @@ data class TableEntryData (
       return true
     }
     val other = other as TableEntryData
-    return DictionaryApiPigeonUtils.deepEquals(this.id, other.id) && DictionaryApiPigeonUtils.deepEquals(this.word, other.word) && DictionaryApiPigeonUtils.deepEquals(this.frequency, other.frequency) && DictionaryApiPigeonUtils.deepEquals(this.locale, other.locale) && DictionaryApiPigeonUtils.deepEquals(this.shortcut, other.shortcut) && DictionaryApiPigeonUtils.deepEquals(this.appId, other.appId)
+    return DictionaryApiPigeonUtils.deepEquals(this.id, other.id) && DictionaryApiPigeonUtils.deepEquals(this.word, other.word) && DictionaryApiPigeonUtils.deepEquals(this.frequency, other.frequency) && DictionaryApiPigeonUtils.deepEquals(this.locale, other.locale) && DictionaryApiPigeonUtils.deepEquals(this.shortcut, other.shortcut) && DictionaryApiPigeonUtils.deepEquals(this.appId, other.appId) && DictionaryApiPigeonUtils.deepEquals(this.originalCode, other.originalCode) && DictionaryApiPigeonUtils.deepEquals(this.originalWeight, other.originalWeight)
   }
 
   override fun hashCode(): Int {
@@ -242,6 +248,8 @@ data class TableEntryData (
     result = 31 * result + DictionaryApiPigeonUtils.deepHash(this.locale)
     result = 31 * result + DictionaryApiPigeonUtils.deepHash(this.shortcut)
     result = 31 * result + DictionaryApiPigeonUtils.deepHash(this.appId)
+    result = 31 * result + DictionaryApiPigeonUtils.deepHash(this.originalCode)
+    result = 31 * result + DictionaryApiPigeonUtils.deepHash(this.originalWeight)
     return result
   }
 }
@@ -291,7 +299,7 @@ interface DictionaryApi {
       val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
       val taskQueue = binaryMessenger.makeBackgroundTaskQueue()
       run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.puredict.DictionaryApi.checkImeStatus$separatedMessageChannelSuffix", codec)
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.dictionary_toolbox.DictionaryApi.checkImeStatus$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { _, reply ->
             val wrapped: List<Any?> = try {
@@ -306,7 +314,7 @@ interface DictionaryApi {
         }
       }
       run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.puredict.DictionaryApi.openImeSettings$separatedMessageChannelSuffix", codec)
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.dictionary_toolbox.DictionaryApi.openImeSettings$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { _, reply ->
             val wrapped: List<Any?> = try {
@@ -322,7 +330,7 @@ interface DictionaryApi {
         }
       }
       run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.puredict.DictionaryApi.queryWords$separatedMessageChannelSuffix", codec, taskQueue)
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.dictionary_toolbox.DictionaryApi.queryWords$separatedMessageChannelSuffix", codec, taskQueue)
         if (api != null) {
           channel.setMessageHandler { _, reply ->
             val wrapped: List<Any?> = try {
@@ -337,7 +345,7 @@ interface DictionaryApi {
         }
       }
       run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.puredict.DictionaryApi.addWords$separatedMessageChannelSuffix", codec, taskQueue)
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.dictionary_toolbox.DictionaryApi.addWords$separatedMessageChannelSuffix", codec, taskQueue)
         if (api != null) {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
@@ -354,7 +362,7 @@ interface DictionaryApi {
         }
       }
       run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.puredict.DictionaryApi.clearDictionary$separatedMessageChannelSuffix", codec, taskQueue)
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.dictionary_toolbox.DictionaryApi.clearDictionary$separatedMessageChannelSuffix", codec, taskQueue)
         if (api != null) {
           channel.setMessageHandler { _, reply ->
             val wrapped: List<Any?> = try {
@@ -370,7 +378,7 @@ interface DictionaryApi {
         }
       }
       run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.puredict.DictionaryApi.removeWords$separatedMessageChannelSuffix", codec, taskQueue)
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.dictionary_toolbox.DictionaryApi.removeWords$separatedMessageChannelSuffix", codec, taskQueue)
         if (api != null) {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
@@ -387,7 +395,7 @@ interface DictionaryApi {
         }
       }
       run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.puredict.DictionaryApi.findWords$separatedMessageChannelSuffix", codec, taskQueue)
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.dictionary_toolbox.DictionaryApi.findWords$separatedMessageChannelSuffix", codec, taskQueue)
         if (api != null) {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
@@ -404,7 +412,7 @@ interface DictionaryApi {
         }
       }
       run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.puredict.DictionaryApi.addWord$separatedMessageChannelSuffix", codec, taskQueue)
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.dictionary_toolbox.DictionaryApi.addWord$separatedMessageChannelSuffix", codec, taskQueue)
         if (api != null) {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
@@ -421,7 +429,7 @@ interface DictionaryApi {
         }
       }
       run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.puredict.DictionaryApi.modifyWord$separatedMessageChannelSuffix", codec, taskQueue)
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.dictionary_toolbox.DictionaryApi.modifyWord$separatedMessageChannelSuffix", codec, taskQueue)
         if (api != null) {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
@@ -439,7 +447,7 @@ interface DictionaryApi {
         }
       }
       run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.puredict.DictionaryApi.changeWordIfUnchanged$separatedMessageChannelSuffix", codec, taskQueue)
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.dictionary_toolbox.DictionaryApi.changeWordIfUnchanged$separatedMessageChannelSuffix", codec, taskQueue)
         if (api != null) {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
