@@ -27,10 +27,21 @@
 ## 界面预览
 
 <p align="center">
-  <a href="screenshot/catalog.webp"><img src="screenshot/catalog.webp" width="31%" alt="在线词库中心" /></a>
-  <a href="screenshot/import.webp"><img src="screenshot/import.webp" width="31%" alt="导入和转换" /></a>
-  <a href="screenshot/library.webp"><img src="screenshot/library.webp" width="31%" alt="词库管理" /></a>
+  <a href="screenshot/catalog.webp"><img src="screenshot/catalog.webp" width="31%" alt="词库中心" /></a>
+  <a href="screenshot/import.webp"><img src="screenshot/import.webp" width="31%" alt="导入转换" /></a>
+  <a href="screenshot/library.webp"><img src="screenshot/library.webp" width="31%" alt="我的词库" /></a>
 </p>
+
+<details>
+<summary>查看更多界面</summary>
+
+<p align="center">
+  <a href="screenshot/schemes.webp"><img src="screenshot/schemes.webp" width="31%" alt="按输入方案筛选" /></a>
+  <a href="screenshot/detail.webp"><img src="screenshot/detail.webp" width="31%" alt="词库详情" /></a>
+  <a href="screenshot/formats.webp"><img src="screenshot/formats.webp" width="31%" alt="支持的导入格式" /></a>
+</p>
+
+</details>
 
 ## 安装
 
