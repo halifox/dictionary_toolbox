@@ -6,7 +6,6 @@
 
 在 Android 上查找、整理和转换输入法词库。
 
-[![Development checks](https://github.com/halifox/dictionary_toolbox/actions/workflows/checks.yml/badge.svg)](https://github.com/halifox/dictionary_toolbox/actions/workflows/checks.yml)
 [![Android APK](https://img.shields.io/badge/Android-APK-3DDC84)](https://github.com/halifox/dictionary_toolbox/releases/latest)
 [![GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-lightgrey)](LICENSE)
 
@@ -37,9 +36,10 @@
 
 支持 Android 7.0 及以上版本。
 
-1. 在 [GitHub Releases](https://github.com/halifox/dictionary_toolbox/releases/latest) 下载最新版 APK。ARM64 发布包命名为 `Dictionary-Toolbox-<发布标签>-arm64.apk`。
+1. 从 [下载页面](https://github.com/halifox/dictionary_toolbox/releases/latest) 下载最新版 APK。ARM64 安装包的文件名以 `-arm64.apk` 结尾。
 2. 在 Android 打开 APK，按系统提示允许当前来源安装应用。
-3. **4.x 是独立应用，包名为 `com.halifox.dictionarytoolbox`，使用独立发布签名。** 它可以和 PureDict 3.x 同时安装。4.x 不迁移 3.x 的应用数据，也不兼容 3.x 的专用备份和 TSV。
+
+词库工具箱 4.x 可以与 PureDict 3.x 同时安装。4.x 不会迁移 3.x 的应用数据，也无法导入 3.x 的专用备份和 TSV 文件。
 
 ## 使用说明与限制
 
@@ -50,33 +50,18 @@
 
 ## 从源码运行与构建
 
-使用 Flutter **3.50.1**、JDK **21**、Android SDK Platform **36**。GitHub Actions 使用相同版本。
+需要 Flutter **3.50.1**、JDK **21** 和 Android SDK Platform **36**。连接 Android 设备或启动模拟器后，在项目目录运行：
 
 ```bash
-flutter pub get --enforce-lockfile
-flutter analyze --no-pub
-flutter test --no-pub
-flutter run -d <Android 设备 ID>
+flutter pub get
+flutter run
+```
+
+如果要生成 APK 供本地试用，可以构建调试版：
+
+```bash
 flutter build apk --debug
 ```
-
-Android 桥接由 Pigeon 生成。修改 `pigeons/dictionary_api.dart` 后运行：
-
-```bash
-dart run pigeon --input pigeons/dictionary_api.dart
-```
-
-正式构建需要指向 Android 发布密钥的 `TOOLBOX_ANDROID_KEYSTORE`，以及 `TOOLBOX_ANDROID_STORE_PASSWORD`、`TOOLBOX_ANDROID_KEY_ALIAS`、`TOOLBOX_ANDROID_KEY_PASSWORD`。使用自己的证书时，构建产物以该证书签名。
-
-```bash
-flutter build apk --release --split-per-abi --target-platform android-arm64
-```
-
-### GitHub CI/CD
-
-[Development checks](.github/workflows/checks.yml) 在 PR 和 `master` 上运行静态分析和测试。[Release Android APK](.github/workflows/release.yml) 在 `pubspec.yaml` 的版本变更进入 `master` 后构建对应提交。版本如 `4.0.0`，Android `versionCode` 使用主线提交计数。工作流校验包名、版本、证书和下载文件的校验和后发布 APK。发布失败可在 `master` 上重新运行对应工作流。
-
-Actions 通过仓库 secrets 读取 `TOOLBOX_ANDROID_KEYSTORE_BASE64` 和三个签名字段。公开证书指纹配置在仓库变量 `TOOLBOX_ANDROID_CERT_SHA256`。
 
 ## 数据与隐私
 
