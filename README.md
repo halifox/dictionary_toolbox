@@ -37,17 +37,9 @@
 
 支持 Android 7.0 及以上版本。
 
-1. 在 [GitHub Releases](https://github.com/halifox/dictionary_toolbox/releases/latest) 下载最新版 `Dictionary-Toolbox-<版本>.apk`，也可下载 `SHA256SUMS` 校验文件。
+1. 在 [GitHub Releases](https://github.com/halifox/dictionary_toolbox/releases/latest) 下载最新版 APK。ARM64 发布包命名为 `Dictionary-Toolbox-<发布标签>-arm64.apk`。
 2. 在 Android 打开 APK，按系统提示允许当前来源安装应用。
 3. **4.x 是独立应用，包名为 `com.halifox.dictionarytoolbox`，使用独立发布签名。** 它可以和 PureDict 3.x 同时安装。4.x 不迁移 3.x 的应用数据，也不兼容 3.x 的专用备份和 TSV。
-
-### 校验安装包
-
-在下载目录运行 `sha256sum -c SHA256SUMS`。如需检查来源，用 Android SDK 的 `apksigner verify --print-certs` 检查 APK，发布证书 SHA-256 为：
-
-```text
-f7524db1f228c9e90cfeac53680b9c19b588f554a63d6fbc6b02a805d63e29cd
-```
 
 ## 使用说明与限制
 
@@ -77,7 +69,7 @@ dart run pigeon --input pigeons/dictionary_api.dart
 正式构建需要指向 Android 发布密钥的 `TOOLBOX_ANDROID_KEYSTORE`，以及 `TOOLBOX_ANDROID_STORE_PASSWORD`、`TOOLBOX_ANDROID_KEY_ALIAS`、`TOOLBOX_ANDROID_KEY_PASSWORD`。使用自己的证书时，构建产物以该证书签名。
 
 ```bash
-flutter build apk --release
+flutter build apk --release --split-per-abi --target-platform android-arm64
 ```
 
 ### GitHub CI/CD
