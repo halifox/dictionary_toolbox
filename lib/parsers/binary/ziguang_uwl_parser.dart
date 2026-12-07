@@ -10,14 +10,67 @@ class ZiguangUwlParser extends BinaryParser {
   ZiguangUwlParser() : super(ImeFormat.ziguangUwl);
 
   static const List<String> shengmu = [
-    '', 'b', 'c', 'ch', 'd', 'f', 'g', 'h', 'j', 'k', 'l', 'm',
-    'n', 'p', 'q', 'r', 's', 'sh', 't', 'w', 'x', 'y', 'z', 'zh'
+    '',
+    'b',
+    'c',
+    'ch',
+    'd',
+    'f',
+    'g',
+    'h',
+    'j',
+    'k',
+    'l',
+    'm',
+    'n',
+    'p',
+    'q',
+    'r',
+    's',
+    'sh',
+    't',
+    'w',
+    'x',
+    'y',
+    'z',
+    'zh',
   ];
 
   static const List<String> yunmu = [
-    'ang', 'a', 'ai', 'an', 'ang', 'ao', 'e', 'ei', 'en', 'eng', 'er',
-    'i', 'ia', 'ian', 'iang', 'iao', 'ie', 'in', 'ing', 'iong', 'iu',
-    'o', 'ong', 'ou', 'u', 'ua', 'uai', 'uan', 'uang', 'ue', 'ui', 'un', 'uo', 'v'
+    'ang',
+    'a',
+    'ai',
+    'an',
+    'ang',
+    'ao',
+    'e',
+    'ei',
+    'en',
+    'eng',
+    'er',
+    'i',
+    'ia',
+    'ian',
+    'iang',
+    'iao',
+    'ie',
+    'in',
+    'ing',
+    'iong',
+    'iu',
+    'o',
+    'ong',
+    'ou',
+    'u',
+    'ua',
+    'uai',
+    'uan',
+    'uang',
+    'ue',
+    'ui',
+    'un',
+    'uo',
+    'v',
   ];
 
   @override
@@ -30,7 +83,7 @@ class ZiguangUwlParser extends BinaryParser {
     final isUnicode = enc == 0x09;
 
     reader.position = 0x44;
-    final wordCount = reader.readInt32();
+    reader.readInt32();
     final segmentCount = reader.readInt32();
 
     for (int i = 0; i < segmentCount; i++) {
