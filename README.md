@@ -69,7 +69,7 @@ dart run pigeon --input pigeons/dictionary_api.dart
 正式构建需要指向 Android 发布密钥的 `TOOLBOX_ANDROID_KEYSTORE`，以及 `TOOLBOX_ANDROID_STORE_PASSWORD`、`TOOLBOX_ANDROID_KEY_ALIAS`、`TOOLBOX_ANDROID_KEY_PASSWORD`。使用自己的证书时，构建产物以该证书签名。
 
 ```bash
-flutter build apk --release --target-platform android-arm64
+flutter build apk --release --split-per-abi --target-platform android-arm64
 ```
 
 ### GitHub CI/CD
