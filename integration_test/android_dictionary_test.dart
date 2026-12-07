@@ -1,11 +1,15 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:dictionary_toolbox/generated/dictionary_api.g.dart';
 import 'package:dictionary_toolbox/main.dart' as app;
+import 'package:dictionary_toolbox/models/dictionary_source.dart';
 import 'package:dictionary_toolbox/models/dictionary_words.dart';
+import 'package:dictionary_toolbox/models/ime_format.dart';
 import 'package:dictionary_toolbox/services/dictionary_catalog.dart';
 import 'package:dictionary_toolbox/services/dictionary_exchange.dart';
 import 'package:dictionary_toolbox/services/dictionary_files.dart';
@@ -115,6 +119,54 @@ void main() {
     expect(preview.sourceId, remote.id);
     expect(preview.words.length, greaterThan(1000));
     expect(preview.words.every((word) => word.locale == 'zh_CN'), isTrue);
+  });
+
+  testWidgets('cancels an HTTPS download before the handshake completes', (
+    tester,
+  ) async {
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final connection = Completer<void>();
+    final sockets = <Socket>[];
+    final listener = server.listen((socket) {
+      sockets.add(socket);
+      if (!connection.isCompleted) connection.complete();
+    });
+    final address = 'https://127.0.0.1:${server.port}/stall.dict.yaml';
+    final files = DictionaryFiles();
+    try {
+      final download = files.fetch(
+        DictionarySource(
+          id: address,
+          title: '取消下载验收',
+          publisher: '测试',
+          category: '测试',
+          format: ImeFormat.rime,
+          files: [address],
+          homepage: address,
+        ),
+        (_, _) {},
+      );
+      final result = expectLater(
+        download,
+        throwsA(
+          isA<FormatException>().having(
+            (error) => error.message,
+            'message',
+            '下载已取消。',
+          ),
+        ),
+      );
+      await connection.future.timeout(const Duration(seconds: 5));
+      files.cancelDownload();
+      await result.timeout(const Duration(seconds: 3));
+    } finally {
+      files.cancelDownload();
+      await listener.cancel();
+      for (final socket in sockets) {
+        socket.destroy();
+      }
+      await server.close();
+    }
   });
 
   const expectedPyimCounts = {

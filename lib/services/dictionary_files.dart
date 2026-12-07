@@ -30,12 +30,13 @@ class ImportFile {
 }
 
 class DictionaryFiles {
-  http.Client? _client;
+  static const _downloadCancelled = FormatException('下载已取消。');
+  void Function()? _abortRequest;
   bool _cancelled = false;
 
   void cancelDownload() {
     _cancelled = true;
-    _client?.close();
+    _abortRequest?.call();
   }
 
   Future<ImportPreview> fetch(
@@ -77,7 +78,7 @@ class DictionaryFiles {
         }
         files.add(ImportFile(name, target.path));
       }
-      if (_cancelled) throw const FormatException('下载已取消。');
+      if (_cancelled) throw _downloadCancelled;
       progress('正在解析词库', null);
       final preview = await parse(
         files,
@@ -92,6 +93,7 @@ class DictionaryFiles {
       return preview;
     } on Object {
       if (await directory.exists()) await directory.delete(recursive: true);
+      if (_cancelled) throw _downloadCancelled;
       rethrow;
     }
   }
@@ -123,16 +125,24 @@ class DictionaryFiles {
     if (uri.scheme != 'https' || !uri.hasAuthority || uri.userInfo.isNotEmpty) {
       throw const FormatException('请输入有效的 HTTPS 词库链接。');
     }
-    if (_cancelled) throw const FormatException('下载已取消。');
+    if (_cancelled) throw _downloadCancelled;
     final client = http.Client();
-    _client = client;
+    final cancellation = Completer<http.StreamedResponse>();
+    _abortRequest = () {
+      if (cancellation.isCompleted) return;
+      cancellation.completeError(_downloadCancelled);
+      client.close();
+    };
     final temporary = File('${target.path}.part');
     try {
-      final response = await client
-          .send(
-            http.Request('GET', uri)..headers['accept-encoding'] = 'identity',
-          )
-          .timeout(const Duration(seconds: 25));
+      final response = await Future.any([
+        cancellation.future,
+        client
+            .send(
+              http.Request('GET', uri)..headers['accept-encoding'] = 'identity',
+            )
+            .timeout(const Duration(seconds: 25)),
+      ]);
       if (response.statusCode != 200) {
         throw HttpException('词库来源返回 HTTP ${response.statusCode}', uri: uri);
       }
@@ -150,7 +160,7 @@ class DictionaryFiles {
         await for (final chunk in response.stream.timeout(
           const Duration(seconds: 25),
         )) {
-          if (_cancelled) throw const FormatException('下载已取消。');
+          if (_cancelled) throw _downloadCancelled;
           received += chunk.length;
           if (received > _maximumBytes) {
             throw const FormatException('单个词库文件超过 64 MB。');
@@ -164,14 +174,14 @@ class DictionaryFiles {
       } finally {
         await sink.close();
       }
-      if (_cancelled) throw const FormatException('下载已取消。');
+      if (_cancelled) throw _downloadCancelled;
       if (received == 0 || (total != null && total != received)) {
         throw const FormatException('下载文件为空或长度不完整。');
       }
       await temporary.rename(target.path);
     } finally {
+      _abortRequest = null;
       client.close();
-      _client = null;
       if (await temporary.exists()) await temporary.delete();
     }
   }

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -43,6 +44,9 @@ Future<void> _showMapper(BuildContext context, ImportFile input) async {
     throw const FormatException('表格超过 64 MB。');
   }
   final text = await file.readAsString();
+  if (LineSplitter.split(text).firstOrNull == '# PureDict TSV 1') {
+    throw const FormatException('词库工具箱 4.x 无法导入 PureDict 的专用 TSV。');
+  }
   if (!context.mounted) return;
   await Navigator.of(context).push<void>(
     MaterialPageRoute(

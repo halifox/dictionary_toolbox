@@ -1,7 +1,10 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:dictionary_toolbox/features/mapped_table_page.dart';
 import 'package:dictionary_toolbox/features/preview_page.dart';
 import 'package:dictionary_toolbox/generated/dictionary_api.g.dart';
 import 'package:dictionary_toolbox/main.dart';
@@ -9,8 +12,35 @@ import 'package:dictionary_toolbox/models/dictionary_source.dart';
 import 'package:dictionary_toolbox/models/dictionary_words.dart';
 import 'package:dictionary_toolbox/models/ime_format.dart';
 import 'package:dictionary_toolbox/providers/dictionary_providers.dart';
+import 'package:dictionary_toolbox/services/dictionary_files.dart';
 
 void main() {
+  testWidgets('automatic table mapping rejects the PureDict TSV header', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(home: Scaffold(body: Text('导入转换'))),
+    );
+    final context = tester.element(find.text('导入转换'));
+    await tester.runAsync(() async {
+      final directory = await Directory.systemTemp.createTemp('toolbox-tsv-');
+      try {
+        final file = await File('${directory.path}/legacy.tsv').writeAsString(
+          '# PureDict TSV 1\r\nword\tshortcut\tlocale\tfrequency\r\n词条\tci\tzh_CN\t42\r\n',
+        );
+        await expectLater(
+          tryMapTable(context, [
+            ImportFile('legacy.tsv', file.path),
+          ]).timeout(const Duration(seconds: 2)),
+          throwsFormatException,
+        );
+      } finally {
+        await directory.delete(recursive: true);
+      }
+    });
+    expect(find.text('映射表格列'), findsNothing);
+  });
+
   testWidgets('catalog, conversion and library work on a small screen', (
     tester,
   ) async {
